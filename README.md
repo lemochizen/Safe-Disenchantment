@@ -77,6 +77,9 @@ La revente suppose l'HDV de votre faction (5 % de frais ; 15 % dans un HDV neutr
 - **AHPrice** (facultatif) : prix de référence (`AHPriceAPI.GetTrueValue`) et désenchantements observés ;
   SDE se met en pause pendant le scan complet d'AHPrice.
 - **Molinari** : compatible ; les désenchantements faits avec Molinari apparaissent dans `/sde bilan`.
+- **Auctionator, ForeverProfiteer, Disenchantry** : compatibles. Une seule recherche à la fois est possible à l'HDV :
+  si une autre recherche est lancée pendant le scan de SDE, SDE s'arrête proprement (« Scan interrompu ») ; cliquez
+  sur « Scan complet » pour le relancer. Les autres addons font de même quand SDE relance son scan.
 - Données sauvegardées : `SDEDB` (réglages, 12 prix par composant, 40 derniers achats).
 
 ## Retours de test

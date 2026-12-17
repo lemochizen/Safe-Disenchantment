@@ -374,7 +374,14 @@ local purchase = nil                  -- achat envoyé, en attente de confirmati
 -- lecture ; late = achat expiré dont la confirmation peut encore arriver ; lastBuyAt = dernier PlaceBid
 -- HOLD = secondes de pause des lectures quand une ligne est sélectionnée pendant le scan ; BUSY = une lecture
 -- « en cours » depuis plus longtemps est considérée comme perdue (l'achat part quand même)
-local buyCtl = { holdUntil = 0, lastSend = 0, late = nil, lastBuyAt = -100, waitReady = 0, HOLD = 4, BUSY = 1.5 }
+local buyCtl = { holdUntil = 0, lastSend = 0, late = nil, lastBuyAt = -100, waitReady = 0, HOLD = 4, BUSY = 1.5, own = false }
+-- Exécute une requête HDV de SDE en la marquant comme la sienne (voir « Recherches des autres addons »)
+function buyCtl.Own(fn)
+    buyCtl.own = true
+    local ok, err = pcall(fn)
+    buyCtl.own = false
+    if not ok then error(err, 0) end
+end
 local requestedItems = {}
 -- Journal court (300 lignes max) affiché dans la fenêtre /sde debug, copiable
 local debugLog = {}
@@ -983,7 +990,7 @@ SendWhenReady = function(fn)
     if C_AuctionHouse.IsThrottledMessageSystemReady() then
         throttledSince = nil
         buyCtl.lastSend = GetTime()
-        fn()
+        buyCtl.Own(fn)
         return
     end
 
@@ -991,7 +998,7 @@ SendWhenReady = function(fn)
     if GetTime() - throttledSince > THROTTLE_MAX_WAIT then
         throttledSince = nil
         buyCtl.lastSend = GetTime()
-        fn()
+        buyCtl.Own(fn)
     else
         table.insert(queue, fn)
         ScheduleFlush()
@@ -1130,7 +1137,7 @@ local function BuildCandidates(onlyJobKey)
     local minProfit = GetMinProfit()
     local calcCache = {}
     nearMiss = {}
-    stats.ilvlMismatch, stats.ilvlChecked, stats.qualityMismatch, stats.noDE = 0, 0, 0, 0
+    stats.ilvlMismatch, stats.ilvlChecked, stats.qualityMismatch, stats.noDE, stats.classMismatch = 0, 0, 0, 0, 0
 
     -- Pré-filtre SANS infos d'objets : la qualité vient de la catégorie scannée, le niveau de l'annonce (itemKey).
     -- Les infos (nom, emplacement) ne sont demandées que pour les rares offres rentables.
@@ -1244,7 +1251,11 @@ local function BuildCandidates(onlyJobKey)
                                     if baseIlvl ~= ilvl then stats.ilvlMismatch = stats.ilvlMismatch + 1 end
                                 end
                                 local cosmetic = C_Item and C_Item.IsCosmeticItem and C_Item.IsCosmeticItem(lot.itemKey.itemID)
-                                if equipLoc and equipLoc ~= "" and not EXCLUDED_EQUIP[equipLoc] and not cosmetic then
+                                -- arme ou armure, comme la catégorie lue (un résultat venu d'une autre recherche est écarté)
+                                local classID = GetItemInfoInstant and select(6, GetItemInfoInstant(lot.itemKey.itemID))
+                                local classOk = not classID or classID == (lot.isWeapon and 2 or 4)
+                                if not classOk then stats.classMismatch = (stats.classMismatch or 0) + 1 end
+                                if classOk and equipLoc and equipLoc ~= "" and not EXCLUDED_EQUIP[equipLoc] and not cosmetic then
                                     deal.link = link
                                     table.insert(deals, deal)
                                 end
@@ -2148,8 +2159,8 @@ local function BuildDebugText()
     add(string.format("lecture des pages : %d par lignes ajoutées, %d par liste complète (1 par catégorie attendu) | mémoire SDE %s",
         stats.browseAdded or 0, stats.browseFull or 0,
         (UpdateAddOnMemoryUsage and GetAddOnMemoryUsage) and (pcall(UpdateAddOnMemoryUsage) and string.format("%.1f Mo", (GetAddOnMemoryUsage("sde") or 0) / 1024) or "?") or "?"))
-    add(string.format("expirations %d | arrêts précoces %d | catégories non triées %d | pages max atteintes %d | ilvl annonce ≠ base %d/%d | qualité ≠ catégorie %d | infos manquantes %d | lots non désenchantables écartés %d | durée %.0fs",
-        stats.timeouts, stats.earlyStops, stats.unsorted, stats.pagesCapped, stats.ilvlMismatch, stats.ilvlChecked, stats.qualityMismatch, stats.noInfo, stats.noDE or 0, stats.seconds or 0))
+    add(string.format("expirations %d | arrêts précoces %d | catégories non triées %d | pages max atteintes %d | ilvl annonce ≠ base %d/%d | qualité ≠ catégorie %d | arme/armure ≠ catégorie %d | infos manquantes %d | lots non désenchantables écartés %d | durée %.0fs",
+        stats.timeouts, stats.earlyStops, stats.unsorted, stats.pagesCapped, stats.ilvlMismatch, stats.ilvlChecked, stats.qualityMismatch, stats.classMismatch or 0, stats.noInfo, stats.noDE or 0, stats.seconds or 0))
     add(string.format("prix de référence AHPrice (True Value) : %s", AHP.PriceFn() and (CountKeys(AHP.refSource) .. " composant(s) sur 24 plus bas que l'historique SDE ou sans historique") or "indisponible (AHPrice absent)"))
     add(string.format("AHPrice : %s | objets évalués sur désenchantements réels %d, écartés par eux %d (min. %d désenchantements)",
         (type(AHPriceExpected) == "table" or type(AHPriceDB) == "table") and "chargé" or "absent", CountKeys(AHP.used), CountKeys(AHP.rejected), AHP.MIN_EVENTS))
@@ -2393,6 +2404,9 @@ UpdateProgressBar = function()
         else
             progressText:SetText(string.format("Scan %d %%", math.floor(p * 100)))
         end
+    elseif progress.phase == "interrupted" then
+        progressBar:SetValue(0)
+        progressText:SetText("Scan interrompu")
     elseif progress.phase == "done" then
         progressBar:SetValue(1)
         progressText:SetText(string.format("Terminé en %d s", math.floor((stats.seconds or 0) + 0.5)))
@@ -2650,9 +2664,37 @@ buyBtn:SetScript("OnClick", BuySelected)
 -- Initialisation, événements, commandes
 -- ---------------------------------------------------------------------------
 local initialized = false
+-- Recherches des autres addons (Auctionator, ForeverProfiteer, Disenchantry…) ou de la barre de recherche de l'HDV :
+-- elles remplacent les résultats en cours. Comme ces addons le font eux-mêmes, SDE arrête alors son scan proprement
+-- (offres déjà vérifiées gardées) au lieu de lire des résultats qui ne sont pas les siens.
+local function InstallForeignQueryHooks()
+    if buyCtl.hooked or not hooksecurefunc or type(C_AuctionHouse) ~= "table" then return end
+    buyCtl.hooked = true
+    for _, name in ipairs({ "SendBrowseQuery", "SendSearchQuery", "SearchForItemKeys", "SearchForFavorites",
+        "SendSellSearchQuery", "RequestMoreBrowseResults", "RequestMoreItemSearchResults", "ReplicateItems" }) do
+        if type(C_AuctionHouse[name]) == "function" then
+            hooksecurefunc(C_AuctionHouse, name, function()
+                if buyCtl.own or not ahOpen then return end
+                if scanning then
+                    Log("recherche d'un autre addon ou de l'HDV (" .. name .. ") : scan de SDE arrêté")
+                    StopScan()
+                    progress.phase = "interrupted"
+                    RefreshView()
+                    SetStatus("Scan interrompu par une autre recherche à l'HDV : offres vérifiées gardées. « Scan complet » pour relancer.")
+                elseif pending and pending.kind == "item" then
+                    Log("relecture d'annonce interrompue par une autre recherche (" .. name .. ")")
+                    pending = nil
+                    selectedText:SetText("Relecture interrompue par une autre recherche : recliquez sur la ligne.")
+                end
+            end)
+        end
+    end
+end
+
 local function Init()
     if initialized then return end
     initialized = true
+    InstallForeignQueryHooks()
     -- données sauvegardées : un fichier abîmé ou modifié à la main ne doit jamais bloquer l'addon
     if type(SDEDB) ~= "table" then SDEDB = {} end
     for _, k in ipairs({ "ledger", "matHist", "jobLots", "qualities" }) do
@@ -2786,7 +2828,7 @@ SDE:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             if not full and pending and pending.kind == "item" and pending.key == KeyString(arg1) and not pending.more
                 and C_AuctionHouse.RequestMoreItemSearchResults then
                 pending.more = true                  -- liste partielle : on demande la suite avant de choisir l'annonce
-                C_AuctionHouse.RequestMoreItemSearchResults(arg1)
+                buyCtl.Own(function() C_AuctionHouse.RequestMoreItemSearchResults(arg1) end)
             else
                 Answer("item", KeyString(arg1), function() return ReadBestAuction(queryDeal) end)
             end

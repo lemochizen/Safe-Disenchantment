@@ -2,6 +2,10 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.33.2 — 2026-12-17 — mineure
+- Cohabitation avec les autres addons d'HDV (Auctionator, ForeverProfiteer, Disenchantry, AHPrice) : si une autre recherche est lancée pendant le scan de SDE (autre addon ou barre de recherche de l'HDV), SDE arrête son scan proprement et l'indique, au lieu de lire des résultats qui ne sont pas les siens. Les offres déjà vérifiées restent affichées.
+- Chaque objet doit être une arme ou une armure selon la catégorie lue ; sinon il est écarté (compteur dans `/sde debug`).
+
 ## 1.33.1 — 2026-12-17 — mineure
 - Nom complet affiché : **Safe Disenchantment** (liste des addons, titre de la fenêtre, aide). SDE reste l'abréviation et le nom des commandes (`/sde`) et du dossier.
 - Publication sur GitHub pour les tests : l'addon est dans le dossier `sde/` du dépôt (installation par Code → Download ZIP).
