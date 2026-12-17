@@ -11,13 +11,11 @@ dont le désenchantement rapporte plus que le prix d'achat, et permet de les ach
 
 ## Installation
 
-1. Télécharger l'addon :
-   - le plus simple : la dernière version dans **Releases** (à droite sur la page du dépôt), fichier `Safe-Disenchantment-x.y.z.zip` ;
-   - ou le bouton vert **Code → Download ZIP**.
-2. Décompresser l'archive et copier le dossier **`sde`** (celui qui contient `sde.toc`) dans
-   `World of Warcraft/_forever_/Interface/AddOns/`.
-   Le dossier doit s'appeler exactement `sde` : dans le zip « Download ZIP », il se trouve à l'intérieur du dossier
-   `Safe-Disenchantment-main`, qu'il ne faut pas copier tel quel.
+1. Télécharger l'addon : bouton vert **Code → Download ZIP** en haut de cette page
+   (ou, s'il y en a une, la dernière version dans **Releases**, à droite).
+2. Décompresser l'archive. Elle contient un dossier `Safe-Disenchantment-main` : ouvrez-le et copiez le dossier
+   **`sde`** qu'il contient (celui où se trouve `sde.toc`) dans `World of Warcraft/_forever_/Interface/AddOns/`.
+   Le dossier de l'addon doit s'appeler exactement `sde`, sinon le jeu ne le charge pas.
 3. Lancer le jeu (ou `/reload`) et vérifier que **Safe Disenchantment** est coché dans la liste des addons.
 
 Mise à jour : remplacer le dossier `sde` par le nouveau. Les réglages et le bilan sont conservés.
