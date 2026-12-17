@@ -88,6 +88,11 @@ Merci de signaler tout problème ou idée dans l'onglet **Issues** du dépôt (o
 - le message complet de toute erreur Lua (activer l'affichage avec `/console scriptErrors 1`) ;
 - ce qui a paru confus, lent ou faux.
 
+## Licence
+
+MIT, voir `LICENSE`. La liste des objets non désenchantables provient de Molinari (licence MIT) :
+voir `sde/THIRD-PARTY-NOTICES.md`.
+
 ## Pour les contributeurs
 
 - Tout le code est dans `sde/sde.lua` (Lua 5.1, sans bibliothèque externe). Sections : réglages, tables de désenchantement,
@@ -96,4 +101,4 @@ Merci de signaler tout problème ou idée dans l'onglet **Issues** du dépôt (o
 - Limite Lua de 200 variables locales par fichier : regrouper les nouvelles variables dans une table ou un bloc `do`.
 - `PlaceBid` doit rester appelé depuis un clic du joueur.
 - Toute modification de la table de désenchantement doit être recoupée sur plusieurs sources, en niveau d'objet.
-- Historique : `CHANGELOG.md`. Licences tierces : `sde/THIRD-PARTY-NOTICES.md`.
+- Historique : `CHANGELOG.md`.

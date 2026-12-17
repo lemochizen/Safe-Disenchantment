@@ -2,6 +2,8 @@
 ## Title: Safe Disenchantment
 ## Notes: Repère à l'HDV les objets dont le désenchantement rapporte plus que le prix d'achat.
 ## Version: 1.33.1
+## Author: lemochizen
+## X-License: MIT
 ## IconTexture: Interface\Icons\INV_Enchant_Disenchant
 ## Category: Auction
 ## OptionalDeps: AHPrice

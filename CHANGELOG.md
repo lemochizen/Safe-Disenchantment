@@ -5,6 +5,7 @@ Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, conf
 ## 1.33.1 — 2026-12-17 — mineure
 - Nom complet affiché : **Safe Disenchantment** (liste des addons, titre de la fenêtre, aide). SDE reste l'abréviation et le nom des commandes (`/sde`) et du dossier.
 - Publication sur GitHub pour les tests : l'addon est dans le dossier `sde/` du dépôt (installation par Code → Download ZIP).
+- Licence MIT (auteur : lemochizen).
 
 ## 1.33.0 — 2026-12-17 — mineure
 - La confirmation d'achat achète exactement l'annonce et le prix affichés, même si une autre ligne a été sélectionnée entre-temps ; elle se ferme à la fermeture de l'HDV.
