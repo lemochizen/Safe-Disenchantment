@@ -2,6 +2,10 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.33.3 — 2026-12-17 — correctif
+- Le scan n'est plus interrompu par les recherches d'un objet précis (onglet Vendre de l'HDV, fiche d'un objet, autres addons) : elles ne touchent pas la liste lue par SDE, et SDE ne lit déjà que les réponses portant sur l'objet qu'il a demandé. Seules les recherches de type « parcourir » arrêtent encore le scan.
+- La durée du scan est aussi notée quand il est interrompu (`/sde debug`).
+
 ## 1.33.2 — 2026-12-17 — mineure
 - Cohabitation avec les autres addons d'HDV (Auctionator, ForeverProfiteer, Disenchantry, AHPrice) : si une autre recherche est lancée pendant le scan de SDE (autre addon ou barre de recherche de l'HDV), SDE arrête son scan proprement et l'indique, au lieu de lire des résultats qui ne sont pas les siens. Les offres déjà vérifiées restent affichées.
 - Chaque objet doit être une arme ou une armure selon la catégorie lue ; sinon il est écarté (compteur dans `/sde debug`).

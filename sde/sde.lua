@@ -2664,28 +2664,25 @@ buyBtn:SetScript("OnClick", BuySelected)
 -- Initialisation, événements, commandes
 -- ---------------------------------------------------------------------------
 local initialized = false
--- Recherches des autres addons (Auctionator, ForeverProfiteer, Disenchantry…) ou de la barre de recherche de l'HDV :
--- elles remplacent les résultats en cours. Comme ces addons le font eux-mêmes, SDE arrête alors son scan proprement
--- (offres déjà vérifiées gardées) au lieu de lire des résultats qui ne sont pas les siens.
+-- Recherches des autres addons (Auctionator, ForeverProfiteer, Disenchantry…) ou de l'HDV lui-même.
+-- Seules les recherches de type « parcourir » remplacent la liste que SDE lit pendant son scan : SDE s'arrête alors
+-- proprement (offres déjà vérifiées gardées) au lieu de lire une liste qui n'est pas la sienne.
+-- Les recherches d'un objet précis (onglet Vendre de l'HDV, fiche d'un objet) ne touchent pas cette liste, et SDE
+-- ne lit une réponse d'objet ou de composant que si elle porte sur l'objet qu'il a demandé : rien à faire pour elles
+-- (au pire, la réponse attendue n'arrive pas et l'attente expire comme d'habitude).
 local function InstallForeignQueryHooks()
     if buyCtl.hooked or not hooksecurefunc or type(C_AuctionHouse) ~= "table" then return end
     buyCtl.hooked = true
-    for _, name in ipairs({ "SendBrowseQuery", "SendSearchQuery", "SearchForItemKeys", "SearchForFavorites",
-        "SendSellSearchQuery", "RequestMoreBrowseResults", "RequestMoreItemSearchResults", "ReplicateItems" }) do
+    for _, name in ipairs({ "SendBrowseQuery", "SearchForItemKeys", "SearchForFavorites", "RequestMoreBrowseResults" }) do
         if type(C_AuctionHouse[name]) == "function" then
             hooksecurefunc(C_AuctionHouse, name, function()
-                if buyCtl.own or not ahOpen then return end
-                if scanning then
-                    Log("recherche d'un autre addon ou de l'HDV (" .. name .. ") : scan de SDE arrêté")
-                    StopScan()
-                    progress.phase = "interrupted"
-                    RefreshView()
-                    SetStatus("Scan interrompu par une autre recherche à l'HDV : offres vérifiées gardées. « Scan complet » pour relancer.")
-                elseif pending and pending.kind == "item" then
-                    Log("relecture d'annonce interrompue par une autre recherche (" .. name .. ")")
-                    pending = nil
-                    selectedText:SetText("Relecture interrompue par une autre recherche : recliquez sur la ligne.")
-                end
+                if buyCtl.own or not ahOpen or not scanning then return end
+                Log("recherche d'un autre addon ou de l'HDV (" .. name .. ") : scan de SDE arrêté")
+                stats.seconds = GetTime() - (stats.startedAt or GetTime())
+                StopScan()
+                progress.phase = "interrupted"
+                RefreshView()
+                SetStatus("Scan interrompu par une autre recherche à l'HDV : offres vérifiées gardées. « Scan complet » pour relancer.")
             end)
         end
     end
