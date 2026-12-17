@@ -1,0 +1,51 @@
+# Historique des versions
+
+Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
+
+## 1.33.1 — 2026-12-17 — mineure
+- Nom complet affiché : **Safe Disenchantment** (liste des addons, titre de la fenêtre, aide). SDE reste l'abréviation et le nom des commandes (`/sde`) et du dossier.
+- Publication sur GitHub pour les tests : l'addon est dans le dossier `sde/` du dépôt ; archive prête à installer dans les Releases.
+
+## 1.33.0 — 2026-12-17 — mineure
+- La confirmation d'achat achète exactement l'annonce et le prix affichés, même si une autre ligne a été sélectionnée entre-temps ; elle se ferme à la fermeture de l'HDV.
+- Démarrage sûr avec des données sauvegardées abîmées ou modifiées à la main.
+- Nettoyage pour la publication : README public, historique, licences tierces, en-tête du `.toc`.
+
+## 1.32.0 — 2026-12-17 — mineure
+- Refonte graphique dans le style Blizzard : cadre de l'HDV avec portrait, icônes d'objets, pièces d'or / argent / cuivre, lignes alternées, aide (i) à la place de la légende permanente. Retour automatique à un cadre simple si le modèle manque.
+
+## 1.31.0 — 2026-12-17 — mineure
+- Mémoire du scan fortement réduite : les pages de résultats sont lues ligne par ligne au lieu de recopier toute la liste à chaque page.
+
+## 1.30.0 — 2026-12-17 — majeure
+- Prix de référence des composants : le plus bas entre l'historique de SDE et le True Value d'AHPrice (`AHPriceAPI.GetTrueValue`).
+
+## 1.29.0 — 2026-12-16 — majeure
+- Prix de référence AHPrice préparé ; commande `/sde ahprice` (diagnostic de ce qu'AHPrice expose).
+
+## 1.28.0 — 2026-12-16 — majeure
+- Avec AHPrice : désenchantements réellement observés de chaque objet (10 au moins), utilisés s'ils valent moins que la table.
+- Pause pendant le scan complet d'AHPrice ; recherches d'objet incomplètes complétées avant lecture.
+
+## 1.27.0 — 2026-12-16 — majeure
+- Marge fixe abaissée de 10 % à 5 % (prix ≤ 95 % de la valeur nette).
+
+## 1.26.0 / 1.26.1 — 2026-12-16 — majeure
+- Règle générale : un tirage à 10 % de chance ou moins ne peut jamais augmenter la valeur d'un objet.
+- Relecture complète du code, code mort supprimé.
+
+## 1.25.0 — 2026-12-16 — majeure
+- Bleus ilvl 56+ évalués sur l'éclat (le cristal du Nexus à 0,5 % ne compte plus).
+- Achats prioritaires sur l'HDV : lectures en pause au survol, à la sélection et pendant un achat ; achat retenu avec « Prêt » si l'HDV est occupé.
+
+## 1.22.0 à 1.24.0 — 2026-12-16 — majeure
+- Table de désenchantement recoupée avec DisenchantBuddy et AHPrice ; armes vertes ilvl 21-30 corrigées (Greater Magic Essence) ; règle de la valeur la plus basse.
+
+## 1.17.0 à 1.21.0 — 2026-12-16
+- Offres affichées pendant le scan, achat au double-clic, objets non désenchantables exclus (liste Molinari), bilan copiable, Échap, bouton « Revérifier », filtre par qualité.
+
+## 1.10.0 à 1.16.0 — 2026-12-16
+- Prix de référence des composants (médiane des visites), journal des achats et résultats réels (`/sde bilan`), gain minimum en or / argent / cuivre, tri par colonne, barre de progression, rachat au même prix.
+
+## 1.0 à 1.9 — 2026-12-16
+- Première version, adaptation à WoW Forever (navigation non triée), tables de désenchantement par niveau d'objet, achat immédiat uniquement, risque et pire cas, fenêtre de diagnostic.

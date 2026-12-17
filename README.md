@@ -1,0 +1,101 @@
+# Safe Disenchantment (SDE)
+
+Addon pour **WoW Forever** qui repère, à l'hôtel des ventes, les armes et armures vendues en **achat immédiat**
+dont le désenchantement rapporte plus que le prix d'achat, et permet de les acheter en un double-clic.
+
+- Scan de l'HDV à l'ouverture : prix des 24 composants d'enchantement, puis armes et armures vertes, bleues et épiques.
+- Pour chaque offre : prix, gain moyen, rendement, pire cas et risque de revendre à perte.
+- Achat immédiat uniquement, jamais d'enchère.
+- Bilan des achats : ce que chaque objet a réellement donné au désenchantement.
+- Fonctionne seul ; utilise les données d'**AHPrice** s'il est installé.
+
+## Installation
+
+1. Télécharger l'addon :
+   - le plus simple : la dernière version dans **Releases** (à droite sur la page du dépôt), fichier `Safe-Disenchantment-x.y.z.zip` ;
+   - ou le bouton vert **Code → Download ZIP**.
+2. Décompresser l'archive et copier le dossier **`sde`** (celui qui contient `sde.toc`) dans
+   `World of Warcraft/_forever_/Interface/AddOns/`.
+   Le dossier doit s'appeler exactement `sde` : dans le zip « Download ZIP », il se trouve à l'intérieur du dossier
+   `Safe-Disenchantment-main`, qu'il ne faut pas copier tel quel.
+3. Lancer le jeu (ou `/reload`) et vérifier que **Safe Disenchantment** est coché dans la liste des addons.
+
+Mise à jour : remplacer le dossier `sde` par le nouveau. Les réglages et le bilan sont conservés.
+
+## Utilisation
+
+Ouvrez l'hôtel des ventes : la fenêtre SDE s'ouvre à droite et le scan démarre.
+
+| Action | Effet |
+|---|---|
+| **Double-clic** sur une ligne | achat immédiat de l'annonce vérifiée, sans confirmation |
+| **Clic**, puis **Acheter** | relit l'annonce, puis achat avec confirmation (« Racheter » enchaîne au même prix) |
+| **Scan complet** | relit les composants et tout l'HDV |
+| **Revérifier** | relit seulement les offres affichées (retire celles déjà vendues) |
+| **Gain minimum** | gain net moyen sous lequel une offre est masquée (or / argent / cuivre) |
+| **Qualités** | Vert / Bleu / Épique : décocher accélère le scan |
+| Titre de colonne | trier |
+| Bouton **(i)** | aide : colonnes, clics, commandes |
+
+Commandes : `/sde` (ouvrir et scanner), `/sde profit 2g` (gain minimum), `/sde bilan` (achats et résultats ;
+`/sde bilan reset` pour effacer), `/sde debug` (diagnostic copiable), `/sde ahprice` (ce qu'AHPrice expose).
+
+### Colonnes
+
+- **Prix** : prix d'achat immédiat.
+- **Gain** : gain moyen après les 5 % de frais de l'HDV sur la revente des composants.
+- **%** : gain ÷ prix d'achat.
+- **Pire cas** : gain (ou perte) si le désenchantement donne le moins possible.
+- **Risque** : probabilité de revendre les composants moins cher que le prix payé.
+- `~` devant un objet : un composant est rare à l'HDV, son prix est compté à 60 %.
+
+## Comment la valeur est calculée
+
+1. **Table de désenchantement** par qualité, niveau d'objet et type (arme / armure), recoupée sur plusieurs sources ;
+   en cas de désaccord, la valeur la plus basse.
+2. **Prix des composants** : prix le plus bas du moment, plafonné à 110 % d'un prix de référence (médiane des visites
+   précédentes, ou le True Value d'AHPrice s'il est plus bas), compté à 60 % si moins de 5 unités sont en vente.
+3. **Tirages rares** (10 % de chance ou moins, comme le cristal du Nexus des bleus) : jamais comptés au-dessus des
+   résultats courants. Un objet n'est jamais « rentable » grâce à un gros lot improbable.
+4. **Avec AHPrice** : si les désenchantements réellement observés d'un objet (10 au moins) valent moins que la table,
+   ils la remplacent.
+5. Une offre s'affiche si le prix est **au plus 95 % de la valeur nette** et si le gain dépasse le gain minimum.
+6. Objets non désenchantables (liste issue de Molinari) et objets cosmétiques exclus.
+
+La revente suppose l'HDV de votre faction (5 % de frais ; 15 % dans un HDV neutre).
+
+## Sécurité et limites
+
+- L'achat demande toujours un clic du joueur (règle du jeu) : SDE n'achète jamais seul.
+- La confirmation achète exactement l'annonce et le prix affichés.
+- Or insuffisant, annonce déjà vendue, HDV occupé : l'achat n'est pas envoyé ou est refusé sans rien dépenser.
+- Le gain est calculé au prix actuel des composants : il peut baisser si leur prix baisse avant la revente.
+- Non évalués : verts au-delà de l'ilvl 65, bleus au-delà de 86, épiques au-delà de 92.
+- Interface en français.
+
+## Compatibilité
+
+- Client : WoW Forever (Interface 16001).
+- **AHPrice** (facultatif) : prix de référence (`AHPriceAPI.GetTrueValue`) et désenchantements observés ;
+  SDE se met en pause pendant le scan complet d'AHPrice.
+- **Molinari** : compatible ; les désenchantements faits avec Molinari apparaissent dans `/sde bilan`.
+- Données sauvegardées : `SDEDB` (réglages, 12 prix par composant, 40 derniers achats).
+
+## Retours de test
+
+Merci de signaler tout problème ou idée dans l'onglet **Issues** du dépôt (ou directement à l'auteur), avec si possible :
+
+- le texte de `/sde debug` et de `/sde bilan` après une session d'achats (fenêtres copiables : Ctrl+A puis Ctrl+C) ;
+- une capture de la fenêtre ;
+- le message complet de toute erreur Lua (activer l'affichage avec `/console scriptErrors 1`) ;
+- ce qui a paru confus, lent ou faux.
+
+## Pour les contributeurs
+
+- Tout le code est dans `sde/sde.lua` (Lua 5.1, sans bibliothèque externe). Sections : réglages, tables de désenchantement,
+  prix, calcul (`Outcomes`, `Bonus`, `Summarize`), pont AHPrice (`AHP`), requêtes HDV (`Expect`, `SendWhenReady`),
+  offres et vérification, achat, bilan, scan, interface, événements.
+- Limite Lua de 200 variables locales par fichier : regrouper les nouvelles variables dans une table ou un bloc `do`.
+- `PlaceBid` doit rester appelé depuis un clic du joueur.
+- Toute modification de la table de désenchantement doit être recoupée sur plusieurs sources, en niveau d'objet.
+- Historique : `CHANGELOG.md`. Licences tierces : `sde/THIRD-PARTY-NOTICES.md`.
