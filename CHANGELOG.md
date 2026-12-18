@@ -2,6 +2,9 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.35.2 — 2026-12-18 — correctif
+- Mémoire : la liste de dédoublonnage des tranches (≈ 28 000 clés) est libérée dès la fin du scan au lieu d'attendre le scan suivant (41 Mo constatés en jeu au lieu de ≈ 27).
+
 ## 1.35.1 — 2026-12-18 — correctif
 - L'HDV ramène tout niveau au-delà de 60 à 60 : la tranche « 61+ » renvoyait les mêmes objets que la tranche 60, et SDE la prenait pour un filtre ignoré (armures vertes déjà lues effacées, 4 447 lots au lieu de ≈ 29 000). Dernières tranches maintenant ouvertes (60+ pour les armures, 56+ pour les armes).
 - La détection d'un filtre ignoré est remplacée par un dédoublonnage : un lot déjà lu dans une autre tranche est écarté, rien n'est jamais compté deux fois et rien n'est jamais effacé. Trois tranches de suite entièrement en double = filtre ignoré, recherche unique aux scans suivants. Réglage enregistré à tort par la 1.35.0 effacé. Nouvelle ligne « tranches de niveau » dans `/sde debug`.

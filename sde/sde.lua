@@ -2159,6 +2159,7 @@ function ScanJob(idx)
     local job = SCAN_JOBS[idx]
     if job and job.merged then return ScanJob(idx + 1) end     -- tranche abandonnée : sa catégorie est lue en entier
     if not job then
+        for k in pairs(bandSeen) do bandSeen[k] = nil end      -- dédoublonnage terminé : ≈ 28 000 clés libérées
         -- dernier passage : objets dont les infos manquaient encore, avec un délai pour les charger
         verifyToken = verifyToken + 1
         return RunVerification(verifyToken, 0, nil, 0, FinishVerification, INFO_WAIT_MAX)
