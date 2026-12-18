@@ -185,10 +185,9 @@ end
 -- (1 à 3 pages). Raison : les addons qui relisent toute la liste de l'HDV à chaque page reçue (AHPrice le fait pour
 -- enregistrer les prix) traitaient sinon jusqu'à 25 000 lignes toutes les 1 à 2 secondes pendant le scan de SDE,
 -- d'où des gels réguliers. Si l'HDV ignore le filtre de niveau, SDE le détecte et revient à une recherche unique.
-local LEVEL_BANDS = {
-    ["4:2"] = { 0, 5, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 61 },   -- début de chaque tranche
-    ["2:2"] = { 0, 16, 26, 36, 46, 56 },
-}
+local LEVEL_BANDS = { ["4:2"] = { 0 }, ["2:2"] = { 0 } }
+for lvl = 5, 65 do table.insert(LEVEL_BANDS["4:2"], lvl) end        -- armures vertes : une tranche par niveau (≈ 1 page chacune)
+for lvl = 11, 61, 5 do table.insert(LEVEL_BANDS["2:2"], lvl) end    -- armes vertes : tranches de 5 niveaux
 local SCAN_JOBS = {}
 local function BuildScanJobs(useBands)
     for i = #SCAN_JOBS, 1, -1 do SCAN_JOBS[i] = nil end
@@ -220,7 +219,8 @@ local function BuildScanJobs(useBands)
                         for k, v in pairs(base) do job[k] = v end
                         job.key, job.band, job.bands = group .. ":" .. lo, b, #bands
                         job.minLevel, job.maxLevel = lo, hi
-                        job.label = base.label .. (hi >= 999 and string.format(" (niv. %d+)", lo) or string.format(" (niv. %d-%d)", lo, hi))
+                        job.label = base.label .. ((hi >= 999 and string.format(" (niv. %d+)", lo))
+                            or (hi == lo and string.format(" (niv. %d)", lo)) or string.format(" (niv. %d-%d)", lo, hi))
                         table.insert(SCAN_JOBS, job)
                     end
                 else
@@ -241,8 +241,17 @@ local function BuildScanJobs(useBands)
     end
     -- Les catégories qui donnent les grosses affaires en premier (épiques, bleues : 1 page chacune), les armures
     -- vertes (≈ 50 pages, rarement rentables au-dessus de quelques argents) en dernier.
+    -- Puis, parmi les verts, les tranches qui ont donné des offres aux derniers passages passent devant : les
+    -- affaires habituelles s'affichent dans les premières secondes. Le scan reste complet.
+    local hits = (SDEDB and type(SDEDB.bandHits) == "table") and SDEDB.bandHits or {}
+    for _, job in ipairs(SCAN_JOBS) do job.hit = (job.band and tonumber(hits[job.key])) or 0 end
     table.sort(SCAN_JOBS, function(a, b)
-        if (a.quality or 0) ~= (b.quality or 0) then return (a.quality or 0) > (b.quality or 0) end
+        local qa, qb = a.quality or 0, b.quality or 0
+        if (qa >= 3) ~= (qb >= 3) then return qa >= 3 end
+        if qa >= 3 and qa ~= qb then return qa > qb end
+        if (a.hit > 0) ~= (b.hit > 0) then return a.hit > 0 end
+        if a.hit ~= b.hit then return a.hit > b.hit end
+        if qa ~= qb then return qa > qb end
         if a.isWeapon ~= b.isWeapon then return a.isWeapon end
         return (a.band or 0) < (b.band or 0)
     end)
@@ -2039,8 +2048,10 @@ local function ScanMats(onDone)
     end)
 end
 
--- Le filtre de niveau est-il respecté ? Faux dès qu'une tranche renvoie la même première page qu'une tranche déjà lue
--- de la même catégorie, ou que les objets dont le niveau requis est connu sortent nettement de la tranche.
+-- Le filtre de niveau est-il respecté ? Sur Forever il porte sur le niveau de l'objet (une tranche « 61+ » renvoie
+-- des objets niveau 61+ qui demandent le niveau 56-60) ; ailleurs il peut porter sur le niveau requis. Il est jugé
+-- ignoré seulement si une tranche renvoie la même première page qu'une autre tranche déjà lue de la catégorie, ou si
+-- ses objets sortent de la tranche À LA FOIS par leur niveau et par leur niveau requis connu.
 local function BandIgnored(job, entries)
     local sig = {}
     for i = 1, math.min(#entries, 25) do
@@ -2052,15 +2063,19 @@ local function BandIgnored(job, entries)
         if other ~= job and other.group == job.group and other.firstSig == sig then return true end
     end
     job.firstSig = sig
-    local known, outside = 0, 0
+    local n, inIlvl, known, inReq = 0, 0, 0, 0
     for i = 1, math.min(#entries, 100) do
-        local req = select(5, GetItemInfo(entries[i].itemKey.itemID))
+        local key = entries[i].itemKey
+        local ilvl = tonumber(key.itemLevel) or 0
+        n = n + 1
+        if ilvl >= job.minLevel and ilvl <= job.maxLevel then inIlvl = inIlvl + 1 end
+        local req = select(5, GetItemInfo(key.itemID))
         if type(req) == "number" then
             known = known + 1
-            if req < job.minLevel or req > job.maxLevel then outside = outside + 1 end
+            if req >= job.minLevel and req <= job.maxLevel then inReq = inReq + 1 end
         end
     end
-    return known >= 10 and outside > known * 0.2
+    return n >= 20 and inIlvl < n * 0.3 and known >= 10 and inReq < known * 0.3
 end
 
 local function WaitForBrowse(job, idx, page)
@@ -2070,7 +2085,7 @@ local function WaitForBrowse(job, idx, page)
         if entries and #entries > 0 and page == 1 and job.band and not job.wholeGroup and BandIgnored(job, entries) then
             -- l'HDV ignore le filtre de niveau : cette recherche contient toute la catégorie. On la lit en entier
             -- et on abandonne les autres tranches (sinon les mêmes lots seraient comptés plusieurs fois).
-            SDEDB.levelBands = "off"
+            SDEDB.bandsOff = true
             job.wholeGroup = true
             for _, other in ipairs(SCAN_JOBS) do
                 if other ~= job and other.group == job.group then
@@ -2111,7 +2126,14 @@ local function WaitForBrowse(job, idx, page)
             end
             -- les offres de cette catégorie sont vérifiées et affichées tout de suite, avant de lire la suivante
             verifyToken = verifyToken + 1
-            RunVerification(verifyToken, 0, nil, 0, function() ScanJob(idx + 1) end, 0, job.key)
+            local before = #verified
+            RunVerification(verifyToken, 0, nil, 0, function()
+                local gained = #verified - before
+                if job.band and gained > 0 and type(SDEDB.bandHits) == "table" then
+                    SDEDB.bandHits[job.key] = (SDEDB.bandHits[job.key] or 0) + gained
+                end
+                ScanJob(idx + 1)
+            end, 0, job.key)
         end
     end)
 end
@@ -2178,7 +2200,12 @@ local function StartScan()
     stats.startedAt = GetTime()
     progress.startedAt = stats.startedAt
     progress.phase, progress.idx, progress.total = "mats", 0, 0
-    BuildScanJobs(SDEDB.levelBands ~= "off")
+    BuildScanJobs(not SDEDB.bandsOff)
+    if type(SDEDB.bandHits) ~= "table" then SDEDB.bandHits = {} end
+    for k, v in pairs(SDEDB.bandHits) do                   -- mémoire des tranches rentables : s'efface peu à peu
+        v = (tonumber(v) or 0) * 0.8
+        SDEDB.bandHits[k] = (v >= 0.05) and v or nil
+    end
     scanning = true
     RebuildRows()
     ScanMats(function()
@@ -2285,8 +2312,19 @@ local function ShowDebug(builder, title)
             })
         end
 
-        debugFrame.titleText = debugFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        debugFrame.titleText:SetPoint("TOPLEFT", 14, -12)
+        -- deux onglets : Bilan (par défaut depuis le bouton de la minicarte) et Debug
+        debugFrame.tabs = {}
+        for i, def in ipairs({ { "Bilan", BuildBilanText, "SDE bilan" }, { "Debug", BuildDebugText, "SDE debug" } }) do
+            local tab = CreateFrame("Button", "SDEDebugTab" .. i, debugFrame, "UIPanelButtonTemplate")
+            tab:SetSize(70, 22)
+            tab:SetPoint("TOPLEFT", 12 + (i - 1) * 74, -10)
+            tab:SetText(def[1])
+            tab.builder, tab.title = def[2], def[3]
+            tab:SetScript("OnClick", function(self) ShowDebug(self.builder, self.title) end)
+            debugFrame.tabs[i] = tab
+        end
+        debugFrame.titleText = debugFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        debugFrame.titleText:SetPoint("LEFT", debugFrame.tabs[2], "RIGHT", 10, 0)
         -- Échap ferme la fenêtre (liste des fenêtres fermées par Échap de l'interface)
         if UISpecialFrames then table.insert(UISpecialFrames, "SDEDebugFrame") end
 
@@ -2328,7 +2366,12 @@ local function ShowDebug(builder, title)
         debugFrame.refresh = refresh
     end
     debugFrame.builder = builder or BuildDebugText
-    debugFrame.titleText:SetText((title or "SDE debug") .. " - Ctrl+A puis Ctrl+C pour copier, Échap pour fermer")
+    for _, tab in ipairs(debugFrame.tabs) do
+        local active = tab.builder == debugFrame.builder
+        if active then tab:LockHighlight() else tab:UnlockHighlight() end
+    end
+    debugFrame.titleText:SetText(((title and not title:find("^SDE bilan") and not title:find("^SDE debug")) and (title .. " - ") or "")
+        .. "Ctrl+A puis Ctrl+C pour copier, Échap pour fermer")
     debugFrame:Show()
     debugFrame.refresh:Click()
 end
@@ -2595,7 +2638,7 @@ help:SetScript("OnEnter", function(self)
     GameTooltip:AddDoubleLine("Clic", "vérifier, puis « Acheter »", 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddDoubleLine("Titre de colonne", "trier", 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("/sde bilan · /sde debug · /sde profit 2g", 0.7, 0.7, 0.7)
+    GameTooltip:AddLine("/sde bilan · /sde debug · /sde profit 2g · /sde minimap", 0.7, 0.7, 0.7)
     GameTooltip:Show()
 end)
 help:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2767,7 +2810,11 @@ local function Init()
         if SDEDB[k] ~= nil and type(SDEDB[k]) ~= "table" then SDEDB[k] = nil end
     end
     if SDEDB.matHistT ~= nil and type(SDEDB.matHistT) ~= "number" then SDEDB.matHistT = nil end
-    if SDEDB.levelBands ~= nil and SDEDB.levelBands ~= "off" then SDEDB.levelBands = nil end
+    SDEDB.levelBands = nil         -- 1.34.0 : repli enregistré à tort sur Forever, on repart des tranches
+    if SDEDB.bandsOff ~= nil and SDEDB.bandsOff ~= true then SDEDB.bandsOff = nil end
+    if SDEDB.bandHits ~= nil and type(SDEDB.bandHits) ~= "table" then SDEDB.bandHits = nil end
+    if SDEDB.minimapAngle ~= nil and type(SDEDB.minimapAngle) ~= "number" then SDEDB.minimapAngle = nil end
+    if SDEDB.minimapHidden ~= nil and type(SDEDB.minimapHidden) ~= "boolean" then SDEDB.minimapHidden = nil end
     SDEDB.profile = nil                 -- réglage d'anciennes versions, sans effet
     for id, list in pairs(SDEDB.matHist or {}) do
         local clean = {}
@@ -2938,6 +2985,80 @@ SDE:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     end
 end)
 
+-- ---------------------------------------------------------------------------
+-- Bouton de la minicarte : clic = bilan / debug (onglets), clic maintenu + glisser = déplacement le long du bord
+-- ---------------------------------------------------------------------------
+local minimapButton
+local function PlaceMinimapButton()
+    if not minimapButton then return end
+    local angle = math.rad(SDEDB.minimapAngle or 210)
+    local r = (tonumber(Minimap:GetWidth()) or 140) / 2 + 5
+    minimapButton:ClearAllPoints()
+    minimapButton:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * r, math.sin(angle) * r)
+end
+
+local function CreateMinimapButton()
+    if minimapButton or not Minimap then return end
+    local b = CreateFrame("Button", "SDEMinimapButton", Minimap)
+    b:SetSize(31, 31)
+    b:SetFrameStrata("MEDIUM")
+    b:SetFrameLevel((tonumber(Minimap:GetFrameLevel()) or 1) + 8)
+    b:RegisterForClicks("LeftButtonUp")
+    b:RegisterForDrag("LeftButton")
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+    local bg = b:CreateTexture(nil, "BACKGROUND")
+    bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+    bg:SetSize(20, 20)
+    bg:SetPoint("TOPLEFT", 7, -5)
+    local icon = b:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\Icons\\INV_Enchant_Disenchant")
+    icon:SetSize(17, 17)
+    icon:SetPoint("TOPLEFT", 7, -6)
+    icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
+    local border = b:CreateTexture(nil, "OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT")
+
+    b:SetScript("OnClick", function()
+        if debugFrame and debugFrame:IsShown() then debugFrame:Hide() else ShowDebug(BuildBilanText, "SDE bilan") end
+    end)
+    b:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            local px, py = GetCursorPosition()
+            local scale = Minimap:GetEffectiveScale()
+            if not (mx and px and scale and scale > 0) then return end
+            local dx, dy = px / scale - mx, py / scale - my
+            if dx == 0 and dy == 0 then return end
+            SDEDB.minimapAngle = math.deg((math.atan2 or atan2)(dy, dx)) % 360
+            PlaceMinimapButton()
+        end)
+    end)
+    b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+    b:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:AddLine("Safe Disenchantment")
+        GameTooltip:AddLine("Clic : bilan et debug", 1, 1, 1)
+        GameTooltip:AddLine("Clic maintenu : déplacer", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    minimapButton = b
+    PlaceMinimapButton()
+    if SDEDB.minimapHidden then b:Hide() end
+end
+do  -- créé à la connexion, une fois SDEDB chargé ; une erreur ici ne doit jamais bloquer le reste de l'addon
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:SetScript("OnEvent", function()
+        if type(SDEDB) ~= "table" then return end
+        local ok, err = pcall(CreateMinimapButton)
+        if not ok then Log("bouton de la minicarte indisponible : " .. tostring(err)) end
+    end)
+end
+
 SLASH_SDE1 = "/sde"
 SlashCmdList["SDE"] = function(msg)
     local cmd, arg = tostring(msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
@@ -2951,6 +3072,13 @@ SlashCmdList["SDE"] = function(msg)
         else
             ShowDebug(BuildBilanText, "SDE bilan")
         end
+    elseif cmd == "minimap" then
+        SDEDB.minimapHidden = not SDEDB.minimapHidden
+        if not minimapButton then CreateMinimapButton() end
+        if minimapButton then
+            if SDEDB.minimapHidden then minimapButton:Hide() else minimapButton:Show() end
+        end
+        print("|cff00ff00SDE|r : bouton de la minicarte " .. (SDEDB.minimapHidden and "masqué (/sde minimap pour le réafficher)" or "affiché"))
     elseif cmd == "ahprice" then
         ShowDebug(AHP.Dump, "SDE diagnostic AHPrice")
     elseif cmd == "profit" then

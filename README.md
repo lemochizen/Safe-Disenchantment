@@ -36,7 +36,11 @@ Ouvrez l'hôtel des ventes : la fenêtre SDE s'ouvre à droite et le scan démar
 | Bouton **(i)** | aide : colonnes, clics, commandes |
 
 Commandes : `/sde` (ouvrir et scanner), `/sde profit 2g` (gain minimum), `/sde bilan` (achats et résultats ;
-`/sde bilan reset` pour effacer), `/sde debug` (diagnostic copiable), `/sde ahprice` (ce qu'AHPrice expose).
+`/sde bilan reset` pour effacer), `/sde debug` (diagnostic copiable), `/sde ahprice` (ce qu'AHPrice expose),
+`/sde minimap` (masquer ou réafficher le bouton de la minicarte).
+
+Bouton de la minicarte : un clic ouvre le bilan et le debug (deux onglets, texte copiable) ; clic maintenu pour le
+déplacer le long du bord de la minicarte.
 
 ### Colonnes
 

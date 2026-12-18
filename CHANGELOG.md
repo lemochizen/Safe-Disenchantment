@@ -2,6 +2,12 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.35.0 — 2026-12-18 — majeure
+- Correctif de la 1.34.0 : sur Forever, le filtre de niveau de l'HDV porte sur le niveau de l'objet, pas sur le niveau requis. La 1.34.0 croyait alors à tort que le filtre était ignoré (tranche « 61+ »), effaçait les armures vertes déjà lues et repassait en recherche unique, avec les gels. Le filtre n'est maintenant jugé ignoré que si une tranche renvoie la même première page qu'une autre, ou si ses objets sortent de la tranche à la fois par leur niveau et par leur niveau requis. Le repli enregistré à tort par la 1.34.0 est effacé.
+- Tranches plus fines : une par niveau pour les armures vertes, de 5 niveaux pour les armes vertes. Chaque recherche fait environ une page : un addon qui relit toute la liste à chaque page (AHPrice) ne traite plus qu'environ 500 lignes à la fois.
+- Les tranches qui ont donné des offres aux derniers passages sont lues en premier (juste après les épiques et les bleues) : les affaires habituelles s'affichent dans les premières secondes. Le scan reste complet ; cette mémoire s'efface peu à peu.
+- Bouton près de la minicarte : clic = fenêtre à deux onglets, Bilan (par défaut) et Debug, texte copiable ; clic maintenu + glisser = déplacement le long du bord de la minicarte. `/sde minimap` le masque ou le réaffiche.
+
 ## 1.34.0 — 2026-12-18 — fluidité avec AHPrice
 - Plus de gels réguliers pendant le scan quand AHPrice est actif. AHPrice relit toute la liste de l'HDV à chaque page reçue pour enregistrer les prix ; avec les ≈ 50 pages d'armures vertes lues d'un seul tenant, il retraitait jusqu'à 25 000 lignes toutes les 1 à 2 secondes. SDE découpe maintenant les armures et armes vertes par niveau requis (recherches de 1 à 3 pages) : au banc d'essai, 6,5 fois moins de lignes relues au total et 2 500 lignes au plus d'un coup au lieu de 17 000. Durée du scan quasi inchangée, mêmes offres trouvées.
 - Si l'HDV ignorait le filtre de niveau, SDE le détecte (première page identique d'une tranche à l'autre), lit la catégorie en une fois sans compter deux fois les mêmes lots, et s'en souvient pour les scans suivants.
