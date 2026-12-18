@@ -180,9 +180,18 @@ local function QualityFilter(quality)
     return id and { id } or nil
 end
 
--- Tâches de scan : classID 4 = Armure, 2 = Arme, par qualité si le client expose les filtres
+-- Tâches de scan : classID 4 = Armure, 2 = Arme, par qualité si le client expose les filtres.
+-- Les grandes catégories (armures et armes vertes) sont découpées par niveau requis : chaque recherche reste petite
+-- (1 à 3 pages). Raison : les addons qui relisent toute la liste de l'HDV à chaque page reçue (AHPrice le fait pour
+-- enregistrer les prix) traitaient sinon jusqu'à 25 000 lignes toutes les 1 à 2 secondes pendant le scan de SDE,
+-- d'où des gels réguliers. Si l'HDV ignore le filtre de niveau, SDE le détecte et revient à une recherche unique.
+local LEVEL_BANDS = {
+    ["4:2"] = { 0, 5, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 61 },   -- début de chaque tranche
+    ["2:2"] = { 0, 16, 26, 36, 46, 56 },
+}
 local SCAN_JOBS = {}
-do
+local function BuildScanJobs(useBands)
+    for i = #SCAN_JOBS, 1, -1 do SCAN_JOBS[i] = nil end
     local classes = {
         { classID = 4, label = "armures", isWeapon = false },
         { classID = 2, label = "armes",   isWeapon = true },
@@ -193,18 +202,35 @@ do
     for _, class in ipairs(classes) do
         if hasQualityFilters then
             for quality = 2, 4 do
-                table.insert(SCAN_JOBS, {
-                    key      = class.classID .. ":" .. quality,
+                local group = class.classID .. ":" .. quality
+                local bands = useBands and LEVEL_BANDS[group]
+                local base = {
+                    key      = group,
+                    group    = group,
                     classID  = class.classID,
                     quality  = quality,
                     filters  = QualityFilter(quality),
                     isWeapon = class.isWeapon,
                     label    = class.label .. " " .. QUALITY_LABEL[quality],
-                })
+                }
+                if bands then
+                    for b, lo in ipairs(bands) do
+                        local hi = bands[b + 1] and (bands[b + 1] - 1) or 999
+                        local job = {}
+                        for k, v in pairs(base) do job[k] = v end
+                        job.key, job.band, job.bands = group .. ":" .. lo, b, #bands
+                        job.minLevel, job.maxLevel = lo, hi
+                        job.label = base.label .. (hi >= 999 and string.format(" (niv. %d+)", lo) or string.format(" (niv. %d-%d)", lo, hi))
+                        table.insert(SCAN_JOBS, job)
+                    end
+                else
+                    table.insert(SCAN_JOBS, base)
+                end
             end
         else
             table.insert(SCAN_JOBS, {
                 key      = class.classID .. ":all",
+                group    = class.classID .. ":all",
                 classID  = class.classID,
                 quality  = nil,
                 filters  = {},
@@ -217,9 +243,11 @@ do
     -- vertes (≈ 50 pages, rarement rentables au-dessus de quelques argents) en dernier.
     table.sort(SCAN_JOBS, function(a, b)
         if (a.quality or 0) ~= (b.quality or 0) then return (a.quality or 0) > (b.quality or 0) end
-        return (a.isWeapon and 1 or 0) > (b.isWeapon and 1 or 0)
+        if a.isWeapon ~= b.isWeapon then return a.isWeapon end
+        return (a.band or 0) < (b.band or 0)
     end)
 end
+BuildScanJobs(true)
 
 local SORTS = {   -- tri des recherches par objet (vérification) : fonctionne en jeu
     { sortOrder = Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price, reverseSort = false },
@@ -2011,10 +2039,47 @@ local function ScanMats(onDone)
     end)
 end
 
+-- Le filtre de niveau est-il respecté ? Faux dès qu'une tranche renvoie la même première page qu'une tranche déjà lue
+-- de la même catégorie, ou que les objets dont le niveau requis est connu sortent nettement de la tranche.
+local function BandIgnored(job, entries)
+    local sig = {}
+    for i = 1, math.min(#entries, 25) do
+        local e = entries[i]
+        sig[#sig + 1] = tostring(e.itemKey.itemID) .. ":" .. tostring(e.itemKey.itemLevel) .. ":" .. tostring(e.price)
+    end
+    sig = table.concat(sig, ",")
+    for _, other in ipairs(SCAN_JOBS) do
+        if other ~= job and other.group == job.group and other.firstSig == sig then return true end
+    end
+    job.firstSig = sig
+    local known, outside = 0, 0
+    for i = 1, math.min(#entries, 100) do
+        local req = select(5, GetItemInfo(entries[i].itemKey.itemID))
+        if type(req) == "number" then
+            known = known + 1
+            if req < job.minLevel or req > job.maxLevel then outside = outside + 1 end
+        end
+    end
+    return known >= 10 and outside > known * 0.2
+end
+
 local function WaitForBrowse(job, idx, page)
     Expect("browse", job, function(entries)
         if entries then lotsByJob[job.key] = entries end
 
+        if entries and #entries > 0 and page == 1 and job.band and not job.wholeGroup and BandIgnored(job, entries) then
+            -- l'HDV ignore le filtre de niveau : cette recherche contient toute la catégorie. On la lit en entier
+            -- et on abandonne les autres tranches (sinon les mêmes lots seraient comptés plusieurs fois).
+            SDEDB.levelBands = "off"
+            job.wholeGroup = true
+            for _, other in ipairs(SCAN_JOBS) do
+                if other ~= job and other.group == job.group then
+                    lotsByJob[other.key] = nil
+                    other.merged, other.done = true, true
+                end
+            end
+            Log("filtre de niveau ignoré par l'HDV pour " .. job.group .. " : recherche unique pour cette catégorie (et aux prochains scans)")
+        end
         if entries and #entries > 0 and page == 1 then
             job.sorted = IsSortedAscending(entries)
             if not job.sorted then stats.unsorted = stats.unsorted + 1 end
@@ -2053,6 +2118,7 @@ end
 
 function ScanJob(idx)
     local job = SCAN_JOBS[idx]
+    if job and job.merged then return ScanJob(idx + 1) end     -- tranche abandonnée : sa catégorie est lue en entier
     if not job then
         -- dernier passage : objets dont les infos manquaient encore, avec un délai pour les charger
         verifyToken = verifyToken + 1
@@ -2085,6 +2151,8 @@ function ScanJob(idx)
             sorts = SORTS,
             filters = job.filters,
             itemClassFilters = { { classID = job.classID } },
+            minLevel = job.minLevel,
+            maxLevel = job.maxLevel,
         })
     end)
 end
@@ -2110,7 +2178,7 @@ local function StartScan()
     stats.startedAt = GetTime()
     progress.startedAt = stats.startedAt
     progress.phase, progress.idx, progress.total = "mats", 0, 0
-    for _, job in ipairs(SCAN_JOBS) do job.skipped, job.done = false, false end
+    BuildScanJobs(SDEDB.levelBands ~= "off")
     scanning = true
     RebuildRows()
     ScanMats(function()
@@ -2156,7 +2224,7 @@ local function BuildDebugText()
         .. " | Enum.Price=" .. tostring(Enum and Enum.AuctionHouseSortOrder and Enum.AuctionHouseSortOrder.Price))
     add(string.format("composants %d/%d (%s) | lots %d | candidats %d | affichées %d",
         CountKeys(matPrices), #MAT_IDS, matsSource, CountLots(), #candidates, #verified))
-    add(string.format("lecture des pages : %d par lignes ajoutées, %d par liste complète (1 par catégorie attendu) | mémoire SDE %s",
+    add(string.format("lecture des pages : %d par lignes ajoutées, %d par liste complète (1 par recherche attendu) | mémoire SDE %s",
         stats.browseAdded or 0, stats.browseFull or 0,
         (UpdateAddOnMemoryUsage and GetAddOnMemoryUsage) and (pcall(UpdateAddOnMemoryUsage) and string.format("%.1f Mo", (GetAddOnMemoryUsage("sde") or 0) / 1024) or "?") or "?"))
     add(string.format("expirations %d | arrêts précoces %d | catégories non triées %d | pages max atteintes %d | ilvl annonce ≠ base %d/%d | qualité ≠ catégorie %d | arme/armure ≠ catégorie %d | infos manquantes %d | lots non désenchantables écartés %d | durée %.0fs",
@@ -2363,7 +2431,8 @@ local function ScanProgress()
     for _, job in ipairs(SCAN_JOBS) do
         if not job.skipped then
             local r = lotsByJob[job.key] and #lotsByJob[job.key] or 0
-            local e = (type(SDEDB.jobLots) == "table" and SDEDB.jobLots[job.key]) or DEFAULT_JOB_LOTS[job.key] or 500
+            local e = (type(SDEDB.jobLots) == "table" and SDEDB.jobLots[job.key])
+                or (DEFAULT_JOB_LOTS[job.group] and math.floor(DEFAULT_JOB_LOTS[job.group] / (job.bands or 1))) or 500
             if job.done then e = r end
             expected = expected + math.max(e, r)
             read = read + r
@@ -2698,6 +2767,7 @@ local function Init()
         if SDEDB[k] ~= nil and type(SDEDB[k]) ~= "table" then SDEDB[k] = nil end
     end
     if SDEDB.matHistT ~= nil and type(SDEDB.matHistT) ~= "number" then SDEDB.matHistT = nil end
+    if SDEDB.levelBands ~= nil and SDEDB.levelBands ~= "off" then SDEDB.levelBands = nil end
     SDEDB.profile = nil                 -- réglage d'anciennes versions, sans effet
     for id, list in pairs(SDEDB.matHist or {}) do
         local clean = {}

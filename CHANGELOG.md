@@ -2,6 +2,10 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.34.0 — 2026-12-18 — fluidité avec AHPrice
+- Plus de gels réguliers pendant le scan quand AHPrice est actif. AHPrice relit toute la liste de l'HDV à chaque page reçue pour enregistrer les prix ; avec les ≈ 50 pages d'armures vertes lues d'un seul tenant, il retraitait jusqu'à 25 000 lignes toutes les 1 à 2 secondes. SDE découpe maintenant les armures et armes vertes par niveau requis (recherches de 1 à 3 pages) : au banc d'essai, 6,5 fois moins de lignes relues au total et 2 500 lignes au plus d'un coup au lieu de 17 000. Durée du scan quasi inchangée, mêmes offres trouvées.
+- Si l'HDV ignorait le filtre de niveau, SDE le détecte (première page identique d'une tranche à l'autre), lit la catégorie en une fois sans compter deux fois les mêmes lots, et s'en souvient pour les scans suivants.
+
 ## 1.33.3 — 2026-12-17 — correctif
 - Le scan n'est plus interrompu par les recherches d'un objet précis (onglet Vendre de l'HDV, fiche d'un objet, autres addons) : elles ne touchent pas la liste lue par SDE, et SDE ne lit déjà que les réponses portant sur l'objet qu'il a demandé. Seules les recherches de type « parcourir » arrêtent encore le scan.
 - La durée du scan est aussi notée quand il est interrompu (`/sde debug`).
