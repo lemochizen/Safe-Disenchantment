@@ -2,6 +2,10 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.35.1 — 2026-12-18 — correctif
+- L'HDV ramène tout niveau au-delà de 60 à 60 : la tranche « 61+ » renvoyait les mêmes objets que la tranche 60, et SDE la prenait pour un filtre ignoré (armures vertes déjà lues effacées, 4 447 lots au lieu de ≈ 29 000). Dernières tranches maintenant ouvertes (60+ pour les armures, 56+ pour les armes).
+- La détection d'un filtre ignoré est remplacée par un dédoublonnage : un lot déjà lu dans une autre tranche est écarté, rien n'est jamais compté deux fois et rien n'est jamais effacé. Trois tranches de suite entièrement en double = filtre ignoré, recherche unique aux scans suivants. Réglage enregistré à tort par la 1.35.0 effacé. Nouvelle ligne « tranches de niveau » dans `/sde debug`.
+
 ## 1.35.0 — 2026-12-18 — majeure
 - Correctif de la 1.34.0 : sur Forever, le filtre de niveau de l'HDV porte sur le niveau de l'objet, pas sur le niveau requis. La 1.34.0 croyait alors à tort que le filtre était ignoré (tranche « 61+ »), effaçait les armures vertes déjà lues et repassait en recherche unique, avec les gels. Le filtre n'est maintenant jugé ignoré que si une tranche renvoie la même première page qu'une autre, ou si ses objets sortent de la tranche à la fois par leur niveau et par leur niveau requis. Le repli enregistré à tort par la 1.34.0 est effacé.
 - Tranches plus fines : une par niveau pour les armures vertes, de 5 niveaux pour les armes vertes. Chaque recherche fait environ une page : un addon qui relit toute la liste à chaque page (AHPrice) ne traite plus qu'environ 500 lignes à la fois.

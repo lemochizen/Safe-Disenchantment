@@ -186,8 +186,10 @@ end
 -- enregistrer les prix) traitaient sinon jusqu'à 25 000 lignes toutes les 1 à 2 secondes pendant le scan de SDE,
 -- d'où des gels réguliers. Si l'HDV ignore le filtre de niveau, SDE le détecte et revient à une recherche unique.
 local LEVEL_BANDS = { ["4:2"] = { 0 }, ["2:2"] = { 0 } }
-for lvl = 5, 65 do table.insert(LEVEL_BANDS["4:2"], lvl) end        -- armures vertes : une tranche par niveau (≈ 1 page chacune)
-for lvl = 11, 61, 5 do table.insert(LEVEL_BANDS["2:2"], lvl) end    -- armes vertes : tranches de 5 niveaux
+for lvl = 5, 60 do table.insert(LEVEL_BANDS["4:2"], lvl) end        -- armures vertes : une tranche par niveau (≈ 1 page chacune)
+for lvl = 11, 56, 5 do table.insert(LEVEL_BANDS["2:2"], lvl) end    -- armes vertes : tranches de 5 niveaux
+-- la dernière tranche est ouverte (60+ / 56+) : l'HDV ramène tout niveau au-delà de 60 à 60, une tranche « 61+ » renverrait
+-- donc les mêmes objets que la tranche 60
 local SCAN_JOBS = {}
 local function BuildScanJobs(useBands)
     for i = #SCAN_JOBS, 1, -1 do SCAN_JOBS[i] = nil end
@@ -2048,52 +2050,67 @@ local function ScanMats(onDone)
     end)
 end
 
--- Le filtre de niveau est-il respecté ? Sur Forever il porte sur le niveau de l'objet (une tranche « 61+ » renvoie
--- des objets niveau 61+ qui demandent le niveau 56-60) ; ailleurs il peut porter sur le niveau requis. Il est jugé
--- ignoré seulement si une tranche renvoie la même première page qu'une autre tranche déjà lue de la catégorie, ou si
--- ses objets sortent de la tranche À LA FOIS par leur niveau et par leur niveau requis connu.
-local function BandIgnored(job, entries)
-    local sig = {}
-    for i = 1, math.min(#entries, 25) do
+-- Dédoublonnage des tranches de niveau : un même lot (objet, niveau, suffixe, prix) ne peut appartenir qu'à une
+-- tranche. Si l'HDV renvoie dans une tranche des lots déjà lus (filtre ignoré, ou niveau ramené à une limite), ces
+-- lots sont écartés : rien n'est jamais compté deux fois, quel que soit le comportement du serveur. Une tranche dont
+-- la première page n'est que doublons est abandonnée ; trois de suite = filtre ignoré, recherche unique ensuite.
+local bandSeen = {}
+local function RowKey(e)
+    local k = e.itemKey
+    return k.itemID .. ":" .. tostring(k.itemLevel) .. ":" .. tostring(k.itemSuffix) .. ":" .. tostring(k.battlePetSpeciesID) .. ":" .. tostring(e.price)
+end
+local function DedupBand(job, entries)
+    local seen = bandSeen[job.group]
+    if not seen then seen = {}; bandSeen[job.group] = seen end
+    local from = (job.deduped or 0) + 1
+    local kept, dup = from - 1, 0
+    for i = from, #entries do
         local e = entries[i]
-        sig[#sig + 1] = tostring(e.itemKey.itemID) .. ":" .. tostring(e.itemKey.itemLevel) .. ":" .. tostring(e.price)
-    end
-    sig = table.concat(sig, ",")
-    for _, other in ipairs(SCAN_JOBS) do
-        if other ~= job and other.group == job.group and other.firstSig == sig then return true end
-    end
-    job.firstSig = sig
-    local n, inIlvl, known, inReq = 0, 0, 0, 0
-    for i = 1, math.min(#entries, 100) do
-        local key = entries[i].itemKey
-        local ilvl = tonumber(key.itemLevel) or 0
-        n = n + 1
-        if ilvl >= job.minLevel and ilvl <= job.maxLevel then inIlvl = inIlvl + 1 end
-        local req = select(5, GetItemInfo(key.itemID))
-        if type(req) == "number" then
-            known = known + 1
-            if req >= job.minLevel and req <= job.maxLevel then inReq = inReq + 1 end
+        local key = RowKey(e)
+        if seen[key] then
+            dup = dup + 1
+        else
+            seen[key] = true
+            kept = kept + 1
+            entries[kept] = e
         end
     end
-    return n >= 20 and inIlvl < n * 0.3 and known >= 10 and inReq < known * 0.3
+    for i = #entries, kept + 1, -1 do entries[i] = nil end
+    job.deduped = kept
+    return dup, (#entries - from + 1) + dup
 end
 
 local function WaitForBrowse(job, idx, page)
     Expect("browse", job, function(entries)
-        if entries then lotsByJob[job.key] = entries end
-
-        if entries and #entries > 0 and page == 1 and job.band and not job.wholeGroup and BandIgnored(job, entries) then
-            -- l'HDV ignore le filtre de niveau : cette recherche contient toute la catégorie. On la lit en entier
-            -- et on abandonne les autres tranches (sinon les mêmes lots seraient comptés plusieurs fois).
-            SDEDB.bandsOff = true
-            job.wholeGroup = true
-            for _, other in ipairs(SCAN_JOBS) do
-                if other ~= job and other.group == job.group then
-                    lotsByJob[other.key] = nil
-                    other.merged, other.done = true, true
+        local dupOnly = false
+        if entries and job.band then
+            local dup, total = DedupBand(job, entries)
+            if dup > 0 then
+                stats.dupRows = (stats.dupRows or 0) + dup
+                if page == 1 and dup >= total * 0.9 then
+                    dupOnly = true
+                    stats.dupBands = (stats.dupBands or 0) + 1
+                    job.dupStreak = 1
+                    Log(string.format("tranche %s : %d lot(s) déjà lus dans une autre tranche, tranche abandonnée", job.key, dup))
                 end
             end
-            Log("filtre de niveau ignoré par l'HDV pour " .. job.group .. " : recherche unique pour cette catégorie (et aux prochains scans)")
+        end
+        if entries then lotsByJob[job.key] = entries end
+        if dupOnly then
+            local streak = (bandSeen[job.group].streak or 0) + 1
+            bandSeen[job.group].streak = streak
+            if streak == 3 then
+                -- l'HDV renvoie toujours la même liste : la première tranche contenait déjà toute la catégorie
+                SDEDB.bandsDisabled = true
+                for _, other in ipairs(SCAN_JOBS) do
+                    if other.group == job.group and not other.done then other.merged = true end
+                end
+                Log("filtre de niveau ignoré par l'HDV pour " .. job.group .. " (3 tranches en double) : recherche unique aux prochains scans")
+            end
+            job.done = true
+            return ScanJob(idx + 1)
+        elseif entries and job.band and page == 1 and #entries > 0 then
+            bandSeen[job.group].streak = 0
         end
         if entries and #entries > 0 and page == 1 then
             job.sorted = IsSortedAscending(entries)
@@ -2194,13 +2211,14 @@ local function StartScan()
     selectedText:SetText("Clic : vérifier puis acheter · double-clic : achat immédiat sans confirmation")
     stats.timeouts, stats.earlyStops, stats.unsorted, stats.noInfo, stats.pagesCapped = 0, 0, 0, 0, 0
     stats.browseAdded, stats.browseFull = 0, 0
-    stats.skipped = 0
+    stats.skipped, stats.dupRows, stats.dupBands = 0, 0, 0
     stats.checked, stats.verifiedCount, stats.skippedQuality = {}, 0, 0
     scanMinProfit = GetMinProfit()
     stats.startedAt = GetTime()
     progress.startedAt = stats.startedAt
     progress.phase, progress.idx, progress.total = "mats", 0, 0
-    BuildScanJobs(not SDEDB.bandsOff)
+    BuildScanJobs(not SDEDB.bandsDisabled)
+    for k in pairs(bandSeen) do bandSeen[k] = nil end
     if type(SDEDB.bandHits) ~= "table" then SDEDB.bandHits = {} end
     for k, v in pairs(SDEDB.bandHits) do                   -- mémoire des tranches rentables : s'efface peu à peu
         v = (tonumber(v) or 0) * 0.8
@@ -2256,6 +2274,8 @@ local function BuildDebugText()
         (UpdateAddOnMemoryUsage and GetAddOnMemoryUsage) and (pcall(UpdateAddOnMemoryUsage) and string.format("%.1f Mo", (GetAddOnMemoryUsage("sde") or 0) / 1024) or "?") or "?"))
     add(string.format("expirations %d | arrêts précoces %d | catégories non triées %d | pages max atteintes %d | ilvl annonce ≠ base %d/%d | qualité ≠ catégorie %d | arme/armure ≠ catégorie %d | infos manquantes %d | lots non désenchantables écartés %d | durée %.0fs",
         stats.timeouts, stats.earlyStops, stats.unsorted, stats.pagesCapped, stats.ilvlMismatch, stats.ilvlChecked, stats.qualityMismatch, stats.classMismatch or 0, stats.noInfo, stats.noDE or 0, stats.seconds or 0))
+    add(string.format("tranches de niveau : %s | lots en double écartés %d | tranches en double abandonnées %d",
+        SDEDB.bandsDisabled and "désactivées (filtre ignoré par l'HDV)" or "actives", stats.dupRows or 0, stats.dupBands or 0))
     add(string.format("prix de référence AHPrice (True Value) : %s", AHP.PriceFn() and (CountKeys(AHP.refSource) .. " composant(s) sur 24 plus bas que l'historique SDE ou sans historique") or "indisponible (AHPrice absent)"))
     add(string.format("AHPrice : %s | objets évalués sur désenchantements réels %d, écartés par eux %d (min. %d désenchantements)",
         (type(AHPriceExpected) == "table" or type(AHPriceDB) == "table") and "chargé" or "absent", CountKeys(AHP.used), CountKeys(AHP.rejected), AHP.MIN_EVENTS))
@@ -2811,7 +2831,8 @@ local function Init()
     end
     if SDEDB.matHistT ~= nil and type(SDEDB.matHistT) ~= "number" then SDEDB.matHistT = nil end
     SDEDB.levelBands = nil         -- 1.34.0 : repli enregistré à tort sur Forever, on repart des tranches
-    if SDEDB.bandsOff ~= nil and SDEDB.bandsOff ~= true then SDEDB.bandsOff = nil end
+    SDEDB.bandsOff = nil           -- 1.35.0 : idem (tranche « 61+ » prise à tort pour un filtre ignoré)
+    if SDEDB.bandsDisabled ~= nil and SDEDB.bandsDisabled ~= true then SDEDB.bandsDisabled = nil end
     if SDEDB.bandHits ~= nil and type(SDEDB.bandHits) ~= "table" then SDEDB.bandHits = nil end
     if SDEDB.minimapAngle ~= nil and type(SDEDB.minimapAngle) ~= "number" then SDEDB.minimapAngle = nil end
     if SDEDB.minimapHidden ~= nil and type(SDEDB.minimapHidden) ~= "boolean" then SDEDB.minimapHidden = nil end
