@@ -2,6 +2,12 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.35.3 — 2026-12-19 — correctif (bilan)
+- Désenchantements enchaînés rapidement : SDE pouvait reprendre l'objet « verrouillé » du désenchantement précédent et attribuer le butin d'un objet à un autre (cas réel : 2 Lesser Astral Essence d'un objet vert comptées pour une Magister's Belt bleue, bilan affiché à −32 %). Seul un verrou tout récent (1,5 s) est pris, et il ne sert qu'une fois.
+- Contrôle de cohérence : un résultat n'est rattaché à un achat que si les composants reçus sont possibles pour cet objet (table de désenchantement ; tolérance aux tranches voisines de même qualité). Sinon : « non rattaché », avec la raison dans `/sde debug`.
+- Au chargement, les résultats déjà enregistrés et impossibles pour leur objet sont retirés du bilan (l'achat redevient « pas encore désenchanté »).
+- `/sde debug` : la durée affichée reste celle du scan après un « Revérifier ».
+
 ## 1.35.2 — 2026-12-18 — correctif
 - Mémoire : la liste de dédoublonnage des tranches (≈ 28 000 clés) est libérée dès la fin du scan au lieu d'attendre le scan suivant (41 Mo constatés en jeu au lieu de ≈ 27).
 

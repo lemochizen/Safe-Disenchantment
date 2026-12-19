@@ -1642,7 +1642,7 @@ local function RecordPurchase(deal, price)
         if row and row[4] and (row[5] or 0) > 0 then mats[row[4]] = { 1, 1 } end   -- bonus Nexus possible
     end
     list[#list + 1] = { t = Now(), itemID = deal.itemKey and deal.itemKey.itemID, name = ItemNameFromLink(deal.link) or "?",
-        ilvl = deal.ilvl, price = price, ev = deal.evNet, mats = mats }
+        ilvl = deal.ilvl, quality = deal.quality, price = price, ev = deal.evNet, mats = mats }
     while #list > LEDGER_MAX do table.remove(list, 1) end
 end
 
@@ -1653,6 +1653,36 @@ local function LastKnownMatPrice(id)
     local list = type(SDEDB.matHist) == "table" and SDEDB.matHist[id]
     if type(list) == "table" and #list > 0 then return list[#list] end
     return 0
+end
+
+-- Les composants reçus sont-ils possibles pour cet achat ? (table de désenchantement de l'objet : composants et
+-- quantités). Un résultat impossible veut dire que le désenchantement concernait un autre objet : jamais rattaché.
+-- Hors rattachement par les seuls composants (strict), on tolère les composants des tranches voisines (±5 niveaux)
+-- de la même qualité, au cas où une limite de tranche diffère sur Forever : une ceinture bleue qui « donne » des
+-- essences d'objet vert reste refusée.
+local function NeighbourMats(quality, ilvl)
+    local ids, tbl, cols = {}, nil, nil
+    if quality == 2 then tbl, cols = UNCOMMON_TABLE, { 3, 6, 9, 12 }
+    elseif quality == 3 then tbl, cols = RARE_TABLE, { 3, 4 }
+    elseif quality == 4 then tbl, cols = EPIC_TABLE, { 3 } end
+    if not (tbl and ilvl) then return ids end
+    for _, row in ipairs(tbl) do
+        if ilvl >= row[1] - 5 and ilvl <= row[2] + 5 then
+            for _, c in ipairs(cols) do if type(row[c]) == "number" then ids[row[c]] = true end end
+        end
+    end
+    return ids
+end
+
+local function ResultFits(e, got, strict)
+    if type(e.mats) ~= "table" or next(e.mats) == nil then return true end   -- anciens achats sans table : pas de contrôle
+    local near = (not strict and e.quality) and NeighbourMats(e.quality, e.ilvl) or nil
+    for id, q in pairs(got) do
+        local r = e.mats[id]
+        local inRange = r and (type(r) ~= "table" or (q >= r[1] and q <= r[2]))
+        if not inRange and not (near and near[id] and q <= 6) then return false end
+    end
+    return true
 end
 
 -- Objet ciblé par le désenchantement : le jeu le verrouille dans le sac pendant le sort (ITEM_LOCK_CHANGED).
@@ -1674,8 +1704,11 @@ end
 -- sa réussite (UNIT_SPELLCAST_SUCCEEDED)
 local function OnDisenchantCast(target, source)
     if deTrack.pending and GetTime() - deTrack.pending.gt < 5 then return end   -- déjà pris en compte par SENT
+    -- verrou tout récent seulement (posé au moment où l'objet est ciblé), et utilisé une seule fois : un verrou
+    -- resté du désenchantement précédent faisait attribuer le butin d'un objet à un autre (enchaînements rapides)
     local lock = deTrack.lock
-    local link = lock and (GetTime() - lock.t) < 5 and lock.link or nil
+    local link = lock and (GetTime() - lock.t) < 1.5 and lock.link or nil
+    deTrack.lock = nil
     deTrack.pending = { name = tostring(target or ""), t = Now(), gt = GetTime(), link = link }
     Log(string.format("désenchantement lancé (%s) : cible « %s », objet verrouillé %s", source or "?", tostring(target or ""), tostring(link)))
 end
@@ -1717,12 +1750,12 @@ local function OnLootOpened()
     local entry, how
     for i = #list, 1, -1 do
         local e = list[i]
-        if not e.got and itemID and e.itemID == itemID then entry, how = e, "objet"; break end
+        if not e.got and itemID and e.itemID == itemID and ResultFits(e, got) then entry, how = e, "objet"; break end
     end
     if not entry and name then
         for i = #list, 1, -1 do
             local e = list[i]
-            if not e.got and e.name == name then entry, how = e, "nom"; break end
+            if not e.got and e.name == name and ResultFits(e, got) then entry, how = e, "nom"; break end
         end
     end
     if not entry and not itemID and not name then
@@ -1731,14 +1764,8 @@ local function OnLootOpened()
         local fits = 0
         for i = #list, 1, -1 do
             local e = list[i]
-            if not e.got and type(e.mats) == "table" then
-                local ok = true
-                for id, q in pairs(got) do
-                    local r = e.mats[id]
-                    if not r then ok = false
-                    elseif type(r) == "table" and (q < r[1] or q > r[2]) then ok = false end
-                end
-                if ok then
+            if not e.got and type(e.mats) == "table" and next(e.mats) ~= nil then
+                if ResultFits(e, got, true) then
                     fits = fits + 1
                     if not entry then entry = e end
                 end
@@ -1747,7 +1774,17 @@ local function OnLootOpened()
         if entry then how = fits > 1 and "composants, incertain" or "composants" end
     end
     if not entry then
-        Log("désenchantement non rattaché à un achat SDE : " .. tostring(name or itemID or "objet inconnu"))
+        local why = ""
+        if itemID or name then
+            for i = #list, 1, -1 do
+                local e = list[i]
+                if not e.got and ((itemID and e.itemID == itemID) or (name and e.name == name)) then
+                    why = " (composants reçus impossibles pour cet objet : butin d'un autre désenchantement)"
+                    break
+                end
+            end
+        end
+        Log("désenchantement non rattaché à un achat SDE : " .. tostring(name or itemID or "objet inconnu") .. why)
         return
     end
     Log("désenchantement rattaché (" .. how .. ") : " .. tostring(entry.name))
@@ -1861,7 +1898,6 @@ local function RecheckShown()
         if i > #list then
             scanning = false
             progress.phase = "done"
-            stats.seconds = GetTime() - progress.startedAt
             RefreshView()
             selectedText:SetText(string.format("Revérification terminée : %d offre(s) retirée(s) (vendues ou plus rentables).", removed))
             return
@@ -2832,6 +2868,15 @@ local function Init()
     end
     if SDEDB.matHistT ~= nil and type(SDEDB.matHistT) ~= "number" then SDEDB.matHistT = nil end
     SDEDB.levelBands = nil         -- 1.34.0 : repli enregistré à tort sur Forever, on repart des tranches
+    -- 1.35.3 : un résultat de désenchantement impossible pour l'objet acheté (attribué par erreur avant ce contrôle)
+    -- est retiré du bilan ; l'achat redevient « pas encore désenchanté »
+    if type(SDEDB.ledger) == "table" then
+        for _, e in ipairs(SDEDB.ledger) do
+            if type(e) == "table" and type(e.got) == "table" and not ResultFits(e, e.got) then
+                e.got, e.real, e.how = nil, nil, nil
+            end
+        end
+    end
     SDEDB.bandsOff = nil           -- 1.35.0 : idem (tranche « 61+ » prise à tort pour un filtre ignoré)
     if SDEDB.bandsDisabled ~= nil and SDEDB.bandsDisabled ~= true then SDEDB.bandsDisabled = nil end
     if SDEDB.bandHits ~= nil and type(SDEDB.bandHits) ~= "table" then SDEDB.bandHits = nil end
