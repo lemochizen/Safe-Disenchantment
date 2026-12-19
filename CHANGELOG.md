@@ -2,6 +2,11 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.36.0 — 2026-12-19 — infobulle désenchanter / vendre au PNJ
+- Nouvelle ligne dans l'infobulle des armes et armures désenchantables (sacs, banque, HDV, butin, liens) : icône de désenchantement et « Désenchanter : valeur » quand le désenchantement rapporte au moins 10 % de plus que le PNJ, sinon icône de pièce et « Vendre au PNJ : prix ». Valeur nette (5 % de frais déduits), même table et mêmes prix plafonnés que le scan ; pour les verts, le pire cas est indiqué.
+- Prix des composants : ceux du dernier passage à l'HDV de la session ; avant le premier passage (après un /reload), médiane des visites enregistrées, avec la date. Rien n'est calculé hors de l'ouverture d'une infobulle, rien n'est enregistré.
+- `/sde tooltip` masque ou réaffiche la ligne.
+
 ## 1.35.3 — 2026-12-19 — correctif (bilan)
 - Désenchantements enchaînés rapidement : SDE pouvait reprendre l'objet « verrouillé » du désenchantement précédent et attribuer le butin d'un objet à un autre (cas réel : 2 Lesser Astral Essence d'un objet vert comptées pour une Magister's Belt bleue, bilan affiché à −32 %). Seul un verrou tout récent (1,5 s) est pris, et il ne sert qu'une fois.
 - Contrôle de cohérence : un résultat n'est rattaché à un achat que si les composants reçus sont possibles pour cet objet (table de désenchantement ; tolérance aux tranches voisines de même qualité). Sinon : « non rattaché », avec la raison dans `/sde debug`.

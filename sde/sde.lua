@@ -590,8 +590,22 @@ end
 -- Retourne (prix retenu, prixFragile, prixPlafonné). Un composant jamais vu à l'HDV vaut 0 : l'objet n'est alors pas évalué.
 -- Un prix courant très au-dessus de la médiane des visites précédentes est ramené à 110 % de cette médiane.
 -- Un composant proposé en très petite quantité voit son prix réduit (FRAGILE_HAIRCUT) et l'offre est marquée « ~ ».
+-- Infobulle (Tip.history) : sans passage à l'HDV depuis la connexion, prix médian des dernières visites enregistrées.
+-- Jamais utilisé pour le scan ni pour un achat.
+local Tip = { history = false }
+function Tip.HistoryMedian(matID)
+    local list = type(SDEDB) == "table" and type(SDEDB.matHist) == "table" and SDEDB.matHist[matID]
+    if type(list) ~= "table" or #list == 0 then return nil end
+    local sorted = {}
+    for i, v in ipairs(list) do sorted[i] = tonumber(v) or 0 end
+    table.sort(sorted)
+    local n = #sorted
+    return (n % 2 == 1) and sorted[(n + 1) / 2] or (sorted[n / 2] + sorted[n / 2 + 1]) / 2
+end
+
 local function GetMatPrice(matID)
     local seen = matPrices[matID]
+    if (not seen or seen <= 0) and Tip.history then seen = Tip.HistoryMedian(matID) end
     if not seen or seen <= 0 then return 0, false, false end
     local capped = false
     local ref = matRef[matID]
@@ -2695,7 +2709,7 @@ help:SetScript("OnEnter", function(self)
     GameTooltip:AddDoubleLine("Clic", "vérifier, puis « Acheter »", 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddDoubleLine("Titre de colonne", "trier", 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("/sde bilan · /sde debug · /sde profit 2g · /sde minimap", 0.7, 0.7, 0.7)
+    GameTooltip:AddLine("/sde bilan · /sde debug · /sde profit 2g · /sde minimap · /sde tooltip", 0.7, 0.7, 0.7)
     GameTooltip:Show()
 end)
 help:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2882,6 +2896,7 @@ local function Init()
     if SDEDB.bandHits ~= nil and type(SDEDB.bandHits) ~= "table" then SDEDB.bandHits = nil end
     if SDEDB.minimapAngle ~= nil and type(SDEDB.minimapAngle) ~= "number" then SDEDB.minimapAngle = nil end
     if SDEDB.minimapHidden ~= nil and type(SDEDB.minimapHidden) ~= "boolean" then SDEDB.minimapHidden = nil end
+    if SDEDB.tooltipOff ~= nil and type(SDEDB.tooltipOff) ~= "boolean" then SDEDB.tooltipOff = nil end
     SDEDB.profile = nil                 -- réglage d'anciennes versions, sans effet
     for id, list in pairs(SDEDB.matHist or {}) do
         local clean = {}
@@ -3053,6 +3068,71 @@ SDE:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
 end)
 
 -- ---------------------------------------------------------------------------
+-- Infobulle des objets : désenchanter ou vendre au PNJ ? (même table et mêmes prix que le scan, 5 % de frais déduits)
+-- Calcul seulement à l'ouverture d'une infobulle ; rien n'est enregistré. /sde tooltip pour masquer.
+-- ---------------------------------------------------------------------------
+Tip.ICON_DE   = "|TInterface\\Icons\\INV_Enchant_Disenchant:14:14:0:0:64:64:5:59:5:59|t"
+Tip.ICON_SELL = "|TInterface\\Icons\\INV_Misc_Coin_02:14:14:0:0:64:64:5:59:5:59|t"
+
+function Tip.Text(link)
+    if not link or (SDEDB and SDEDB.tooltipOff) then return nil end
+    local _, _, quality, ilvl, _, _, _, _, equipLoc, _, sellPrice, classID = GetItemInfo(link)
+    if not (quality and quality >= 2 and quality <= 4 and ilvl) then return nil end
+    if classID ~= 2 and classID ~= 4 then return nil end
+    if not equipLoc or equipLoc == "" or EXCLUDED_EQUIP[equipLoc] then return nil end
+    if C_Item and C_Item.IsCosmeticItem and C_Item.IsCosmeticItem(link) then return nil end
+    local useHist = true                                   -- aucun prix relevé depuis la connexion ?
+    for _, v in pairs(matPrices) do if (tonumber(v) or 0) > 0 then useHist = false; break end end
+    Tip.history = true                                     -- composant sans prix de session : médiane des visites
+    local ok, list = pcall(Outcomes, quality, ilvl, classID == 2)
+    Tip.history = false
+    if SDE_TESTING and not ok then print("TIPERR", list) end
+    if not ok or not list then return nil end
+    local ev, worst = Summarize(list)
+    if not ev or ev <= 0 then return nil end
+    local sell = tonumber(sellPrice) or 0
+    local text
+    -- désenchanter seulement si ça rapporte nettement plus (≥ 10 %) que le PNJ : il faut encore revendre les composants
+    if ev >= sell * 1.1 then
+        text = Tip.ICON_DE .. " |cff1eff00Désenchanter|r : " .. FormatMoney(ev)
+        if quality == 2 and worst and worst < ev then text = text .. " |cff9d9d9d(pire " .. FormatMoney(worst) .. "|cff9d9d9d)|r" end
+        if sell > 0 then text = text .. " |cff9d9d9d· PNJ|r " .. FormatMoney(sell) end
+    else
+        text = Tip.ICON_SELL .. " |cffffd100Vendre au PNJ|r : " .. FormatMoney(sell) .. " |cff9d9d9d· désench.|r " .. FormatMoney(ev)
+    end
+    if useHist and SDEDB and SDEDB.matHistT and date then
+        text = text .. " |cff9d9d9d(prix du " .. date("%d/%m", SDEDB.matHistT) .. ")|r"
+    end
+    return text
+end
+
+function Tip.AddLine(tt, show)
+    if not (tt and tt.GetItem and tt.AddLine) then return end
+    local ok, text = pcall(function()
+        local _, link = tt:GetItem()
+        return Tip.Text(link)
+    end)
+    if SDE_TESTING and not ok then print("TIPERR", text) end
+    if ok and text then
+        tt:AddLine(text)
+        if show and tt.Show then tt:Show() end
+    end
+end
+
+function Tip.Install()
+    if Tip.installed then return end
+    Tip.installed = true
+    if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType
+        and Enum.TooltipDataType.Item then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt) Tip.AddLine(tt, false) end)
+    else
+        for _, tt in ipairs({ GameTooltip, ItemRefTooltip, ShoppingTooltip1, ShoppingTooltip2 }) do
+            if tt and tt.HookScript then tt:HookScript("OnTooltipSetItem", function(self) Tip.AddLine(self, true) end) end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
 -- Bouton de la minicarte : clic = bilan / debug (onglets), clic maintenu + glisser = déplacement le long du bord
 -- ---------------------------------------------------------------------------
 local minimapButton
@@ -3123,6 +3203,8 @@ do  -- créé à la connexion, une fois SDEDB chargé ; une erreur ici ne doit j
         if type(SDEDB) ~= "table" then return end
         local ok, err = pcall(CreateMinimapButton)
         if not ok then Log("bouton de la minicarte indisponible : " .. tostring(err)) end
+        ok, err = pcall(Tip.Install)
+        if not ok then Log("infobulle des objets indisponible : " .. tostring(err)) end
     end)
 end
 
@@ -3139,6 +3221,9 @@ SlashCmdList["SDE"] = function(msg)
         else
             ShowDebug(BuildBilanText, "SDE bilan")
         end
+    elseif cmd == "tooltip" then
+        SDEDB.tooltipOff = not SDEDB.tooltipOff
+        print("|cff00ff00SDE|r : valeur de désenchantement dans les infobulles " .. (SDEDB.tooltipOff and "masquée (/sde tooltip pour la réafficher)" or "affichée"))
     elseif cmd == "minimap" then
         SDEDB.minimapHidden = not SDEDB.minimapHidden
         if not minimapButton then CreateMinimapButton() end
@@ -3172,7 +3257,7 @@ end
 -- Accès réservé aux tests automatiques (inactif en jeu)
 if _G.SDE_TESTING then
     _G.SDE_API = {
-        Outcomes = Outcomes, Summarize = Summarize, LossRisk = LossRisk,
+        Outcomes = Outcomes, Summarize = Summarize, LossRisk = LossRisk, TooltipText = function(l) return Tip.Text(l) end,
         AHP = AHP,
         SetMats = function(prices, qty) matPrices, matQty = prices, qty or {} end,
         GetMatPrice = GetMatPrice, Exposure = Exposure, ExposureText = ExposureText,

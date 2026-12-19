@@ -37,7 +37,12 @@ Ouvrez l'hôtel des ventes : la fenêtre SDE s'ouvre à droite et le scan démar
 
 Commandes : `/sde` (ouvrir et scanner), `/sde profit 2g` (gain minimum), `/sde bilan` (achats et résultats ;
 `/sde bilan reset` pour effacer), `/sde debug` (diagnostic copiable), `/sde ahprice` (ce qu'AHPrice expose),
-`/sde minimap` (masquer ou réafficher le bouton de la minicarte).
+`/sde minimap` (masquer ou réafficher le bouton de la minicarte), `/sde tooltip` (masquer ou réafficher la ligne
+de l'infobulle).
+
+Infobulle des objets : pour chaque arme ou armure désenchantable, une ligne indique s'il vaut mieux la désenchanter
+(icône de désenchantement, valeur nette des composants) ou la vendre au PNJ (icône de pièce). Le désenchantement n'est
+conseillé que s'il rapporte au moins 10 % de plus que le PNJ.
 
 Bouton de la minicarte : un clic ouvre le bilan et le debug (deux onglets, texte copiable) ; clic maintenu pour le
 déplacer le long du bord de la minicarte.
