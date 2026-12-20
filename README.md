@@ -40,6 +40,9 @@ Commandes : `/sde` (ouvrir et scanner), `/sde profit 2g` (gain minimum), `/sde b
 `/sde minimap` (masquer ou réafficher le bouton de la minicarte), `/sde tooltip` (masquer ou réafficher la ligne
 de l'infobulle).
 
+Mode Auto : la case « Auto » relance un scan 10 s après la fin du précédent tant que l'HDV est ouvert, et alerte (son,
+icône qui clignote, ligne dans le chat) à chaque nouvelle offre. Les achats restent manuels.
+
 Infobulle des objets : pour chaque arme ou armure désenchantable, une ligne indique s'il vaut mieux la désenchanter
 (icône de désenchantement, valeur nette des composants) ou la vendre au PNJ (icône de pièce). Le désenchantement n'est
 conseillé que s'il rapporte au moins 10 % de plus que le PNJ.

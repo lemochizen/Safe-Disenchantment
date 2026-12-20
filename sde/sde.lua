@@ -1494,6 +1494,7 @@ local function FinishVerification()
     progress.phase = "done"
     stats.seconds = GetTime() - (stats.startedAt or GetTime())
     RefreshView()
+    if buyCtl.OnScanDone then buyCtl.OnScanDone() end
 end
 
 -- Met à jour une offre avec l'annonce réellement vérifiée ; false si elle n'est plus rentable
@@ -1585,6 +1586,7 @@ end
 
 -- Relit les annonces de l'objet (données fraîches) avant d'autoriser l'achat
 local function SelectDeal(deal)
+    buyCtl.lastClick = GetTime()                  -- mode Auto : pas de nouveau scan pendant que vous choisissez
     if scanning then
         -- pendant le scan, l'HDV est occupé : pas de nouvelle recherche, mais l'annonce vérifiée peut être achetée
         selectedDeal, selectedAuction = deal, nil
@@ -2600,6 +2602,76 @@ UpdateProgressBar = function()
 end
 end
 
+-- ---------------------------------------------------------------------------
+-- Mode Auto : un scan relancé 10 s après la fin du précédent, tant que la case est cochée et l'HDV ouvert.
+-- Alerte (son + icône qui clignote dans la barre des tâches + ligne dans le chat) pour chaque offre encore jamais vue.
+-- Pause pendant un choix ou un achat. Les achats restent manuels (le jeu exige un clic).
+-- ---------------------------------------------------------------------------
+buyCtl.AUTO_DELAY = 10
+buyCtl.autoToken = 0
+buyCtl.autoSeen = {}
+
+function buyCtl.DealKey(deal)
+    return tostring(deal.key or deal.link) .. ":" .. tostring(deal.buyout)
+end
+
+function buyCtl.MarkSeen()
+    buyCtl.autoSeen = {}
+    for _, deal in ipairs(verified) do buyCtl.autoSeen[buyCtl.DealKey(deal)] = true end
+end
+
+function buyCtl.AutoBusy()
+    if scanning or purchase or (pending and pending.kind == "item") then return true end
+    if StaticPopup_Visible and StaticPopup_Visible("SDE_CONFIRM_BUY") then return true end
+    return buyCtl.lastClick and (GetTime() - buyCtl.lastClick) < 15
+end
+
+function buyCtl.ScheduleAuto(delay)
+    buyCtl.autoToken = buyCtl.autoToken + 1
+    local token = buyCtl.autoToken
+    if not (C_Timer and C_Timer.After) then return end
+    C_Timer.After(delay, function()
+        if token ~= buyCtl.autoToken or not buyCtl.auto or not ahOpen then return end
+        if buyCtl.AutoBusy() then return buyCtl.ScheduleAuto(2) end
+        Log("mode Auto : nouveau scan")
+        StartScan()
+    end)
+end
+
+function buyCtl.OnScanDone()
+    if not buyCtl.auto or not ahOpen then return end
+    local fresh = {}
+    for _, deal in ipairs(verified) do
+        if not buyCtl.autoSeen[buyCtl.DealKey(deal)] then fresh[#fresh + 1] = deal end
+    end
+    buyCtl.MarkSeen()
+    if #fresh > 0 then
+        pcall(PlaySound, (SOUNDKIT and SOUNDKIT.TELL_MESSAGE) or 3081, "Master")
+        if FlashClientIcon then pcall(FlashClientIcon) end
+        for i = 1, math.min(#fresh, 3) do
+            local d = fresh[i]
+            print(string.format("|cff00ff00SDE|r : nouvelle offre %s pour %s, gain %s", tostring(d.link or d.name),
+                FormatMoney(d.buyout or 0), FormatMoney(d.net or 0)))
+        end
+        if #fresh > 3 then print(string.format("|cff00ff00SDE|r : et %d autre(s)", #fresh - 3)) end
+        Log(string.format("mode Auto : %d nouvelle(s) offre(s)", #fresh))
+    end
+    buyCtl.ScheduleAuto(buyCtl.AUTO_DELAY)
+end
+
+function buyCtl.SetAuto(on)
+    buyCtl.auto = on and true or false
+    buyCtl.autoToken = buyCtl.autoToken + 1           -- annule un scan programmé
+    if buyCtl.auto then
+        buyCtl.MarkSeen()                              -- les offres déjà affichées ne déclenchent pas d'alerte
+        if ahOpen and not scanning then buyCtl.ScheduleAuto(buyCtl.AUTO_DELAY) end
+        selectedText:SetText(string.format("Mode Auto : un scan %d s après la fin du précédent, alerte à chaque nouvelle offre.", buyCtl.AUTO_DELAY))
+    else
+        selectedText:SetText("Mode Auto arrêté.")
+    end
+    Log("mode Auto " .. (buyCtl.auto and "activé" or "arrêté"))
+end
+
 do  -- variables locales de l'interface isolées (limite Lua de 200 variables locales par fichier)
 local refreshBtn = CreateFrame("Button", "SDERefreshBtn", ui, "UIPanelButtonTemplate")
 refreshBtn:SetSize(112, 22)
@@ -2613,6 +2685,26 @@ recheckBtn:SetSize(100, 22)
 recheckBtn:SetPoint("LEFT", refreshBtn, "RIGHT", 4, 0)
 recheckBtn:SetText("Revérifier")
 recheckBtn:SetScript("OnClick", function() RecheckShown() end)
+
+-- case « Auto » : rescan toutes les 10 s après la fin du précédent, alerte sur les nouvelles offres
+buyCtl.autoCb = CreateFrame("CheckButton", "SDEAutoCheck", ui, "UICheckButtonTemplate")
+buyCtl.autoCb:SetSize(24, 24)
+buyCtl.autoCb:SetPoint("LEFT", recheckBtn, "RIGHT", 8, 0)
+buyCtl.autoCb:SetChecked(false)
+buyCtl.autoCb:SetScript("OnClick", function(self) buyCtl.SetAuto(self:GetChecked()) end)
+buyCtl.autoCb:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("Mode Auto")
+    GameTooltip:AddLine("Relance un scan 10 s après la fin du précédent, tant que l'HDV est ouvert.", 1, 1, 1, true)
+    GameTooltip:AddLine("Nouvelle offre : son, icône de WoW qui clignote, ligne dans le chat.", 1, 1, 1, true)
+    GameTooltip:AddLine("Les achats restent manuels (double-clic).", 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+buyCtl.autoCb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+buyCtl.autoLabel = ui:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+buyCtl.autoLabel:SetPoint("LEFT", buyCtl.autoCb, "RIGHT", 0, 1)
+buyCtl.autoLabel:SetText("Auto")
+
 
 -- Réglage « Gain min » : trois champs or / argent / cuivre, validés par Entrée (ou en quittant le champ)
 local profitLabel = ui:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")

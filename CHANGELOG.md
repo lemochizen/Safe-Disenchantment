@@ -2,6 +2,11 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.37.0 — 2026-12-20 — mode Auto
+- Case « Auto » à côté de « Revérifier » : SDE relance un scan 10 s après la fin du précédent, tant que la case est cochée et l'HDV ouvert (avec seulement les bleus et épiques cochés, environ un scan toutes les 16 à 18 s).
+- Alerte pour chaque offre encore jamais vue : son discret, icône de WoW qui clignote dans la barre des tâches, ligne dans le chat (objet, prix, gain). Les offres déjà affichées quand on coche la case ne sonnent pas.
+- Pause automatique pendant un choix (15 s après un clic sur une ligne), une confirmation d'achat ou un achat en cours ; arrêt à la fermeture de l'HDV. Les achats restent manuels, le jeu exige un clic.
+
 ## 1.36.0 — 2026-12-19 — infobulle désenchanter / vendre au PNJ
 - Nouvelle ligne dans l'infobulle des armes et armures désenchantables (sacs, banque, HDV, butin, liens) : icône de désenchantement et « Désenchanter : valeur » quand le désenchantement rapporte au moins 10 % de plus que le PNJ, sinon icône de pièce et « Vendre au PNJ : prix ». Valeur nette (5 % de frais déduits), même table et mêmes prix plafonnés que le scan ; pour les verts, le pire cas est indiqué.
 - Prix des composants : ceux du dernier passage à l'HDV de la session ; avant le premier passage (après un /reload), médiane des visites enregistrées, avec la date. Rien n'est calculé hors de l'ouverture d'une infobulle, rien n'est enregistré.
