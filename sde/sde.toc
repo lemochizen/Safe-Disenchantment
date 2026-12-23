@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Safe Disenchantment
 ## Notes: Repère à l'HDV les objets dont le désenchantement rapporte plus que le prix d'achat.
-## Version: 1.37.0
+## Version: 1.37.1
 ## Author: lemochizen
 ## X-License: MIT
 ## IconTexture: Interface\Icons\INV_Enchant_Disenchant

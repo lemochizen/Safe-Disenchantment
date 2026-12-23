@@ -2607,7 +2607,11 @@ end
 -- Alerte (son + icône qui clignote dans la barre des tâches + ligne dans le chat) pour chaque offre encore jamais vue.
 -- Pause pendant un choix ou un achat. Les achats restent manuels (le jeu exige un clic).
 -- ---------------------------------------------------------------------------
-buyCtl.AUTO_DELAY = 10
+buyCtl.AUTO_DELAY = 10                                -- par défaut ; /sde auto N (2 à 60 s) le change
+function buyCtl.Delay()
+    local d = tonumber(SDEDB and SDEDB.autoDelay)
+    return (d and d >= 2 and d <= 60) and d or buyCtl.AUTO_DELAY
+end
 buyCtl.autoToken = 0
 buyCtl.autoSeen = {}
 
@@ -2656,7 +2660,7 @@ function buyCtl.OnScanDone()
         if #fresh > 3 then print(string.format("|cff00ff00SDE|r : et %d autre(s)", #fresh - 3)) end
         Log(string.format("mode Auto : %d nouvelle(s) offre(s)", #fresh))
     end
-    buyCtl.ScheduleAuto(buyCtl.AUTO_DELAY)
+    buyCtl.ScheduleAuto(buyCtl.Delay())
 end
 
 function buyCtl.SetAuto(on)
@@ -2664,8 +2668,8 @@ function buyCtl.SetAuto(on)
     buyCtl.autoToken = buyCtl.autoToken + 1           -- annule un scan programmé
     if buyCtl.auto then
         buyCtl.MarkSeen()                              -- les offres déjà affichées ne déclenchent pas d'alerte
-        if ahOpen and not scanning then buyCtl.ScheduleAuto(buyCtl.AUTO_DELAY) end
-        selectedText:SetText(string.format("Mode Auto : un scan %d s après la fin du précédent, alerte à chaque nouvelle offre.", buyCtl.AUTO_DELAY))
+        if ahOpen and not scanning then buyCtl.ScheduleAuto(buyCtl.Delay()) end
+        selectedText:SetText(string.format("Mode Auto : un scan %d s après la fin du précédent, alerte à chaque nouvelle offre.", buyCtl.Delay()))
     else
         selectedText:SetText("Mode Auto arrêté.")
     end
@@ -2695,7 +2699,7 @@ buyCtl.autoCb:SetScript("OnClick", function(self) buyCtl.SetAuto(self:GetChecked
 buyCtl.autoCb:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:AddLine("Mode Auto")
-    GameTooltip:AddLine("Relance un scan 10 s après la fin du précédent, tant que l'HDV est ouvert.", 1, 1, 1, true)
+    GameTooltip:AddLine(string.format("Relance un scan %d s après la fin du précédent, tant que l'HDV est ouvert (/sde auto 3 pour changer le délai).", buyCtl.Delay()), 1, 1, 1, true)
     GameTooltip:AddLine("Nouvelle offre : son, icône de WoW qui clignote, ligne dans le chat.", 1, 1, 1, true)
     GameTooltip:AddLine("Les achats restent manuels (double-clic).", 1, 1, 1, true)
     GameTooltip:Show()
@@ -2801,7 +2805,7 @@ help:SetScript("OnEnter", function(self)
     GameTooltip:AddDoubleLine("Clic", "vérifier, puis « Acheter »", 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddDoubleLine("Titre de colonne", "trier", 1, 0.82, 0, 1, 1, 1)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("/sde bilan · /sde debug · /sde profit 2g · /sde minimap · /sde tooltip", 0.7, 0.7, 0.7)
+    GameTooltip:AddLine("/sde bilan · /sde debug · /sde profit 2g · /sde auto 3 · /sde minimap · /sde tooltip", 0.7, 0.7, 0.7)
     GameTooltip:Show()
 end)
 help:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2989,6 +2993,7 @@ local function Init()
     if SDEDB.minimapAngle ~= nil and type(SDEDB.minimapAngle) ~= "number" then SDEDB.minimapAngle = nil end
     if SDEDB.minimapHidden ~= nil and type(SDEDB.minimapHidden) ~= "boolean" then SDEDB.minimapHidden = nil end
     if SDEDB.tooltipOff ~= nil and type(SDEDB.tooltipOff) ~= "boolean" then SDEDB.tooltipOff = nil end
+    if SDEDB.autoDelay ~= nil and not (type(SDEDB.autoDelay) == "number" and SDEDB.autoDelay >= 2 and SDEDB.autoDelay <= 60) then SDEDB.autoDelay = nil end
     SDEDB.profile = nil                 -- réglage d'anciennes versions, sans effet
     for id, list in pairs(SDEDB.matHist or {}) do
         local clean = {}
@@ -3312,6 +3317,14 @@ SlashCmdList["SDE"] = function(msg)
             print("|cff00ff00SDE|r : " .. BuildBilanText("reset"))
         else
             ShowDebug(BuildBilanText, "SDE bilan")
+        end
+    elseif cmd == "auto" then
+        local n = tonumber(arg)
+        if n and n >= 2 and n <= 60 then
+            SDEDB.autoDelay = math.floor(n + 0.5)
+            print(string.format("|cff00ff00SDE|r : mode Auto, %d s entre la fin d'un scan et le suivant", SDEDB.autoDelay))
+        else
+            print(string.format("|cff00ff00SDE|r : mode Auto, %d s entre deux scans. Usage : /sde auto 2 à 60 (secondes)", buyCtl.Delay()))
         end
     elseif cmd == "tooltip" then
         SDEDB.tooltipOff = not SDEDB.tooltipOff

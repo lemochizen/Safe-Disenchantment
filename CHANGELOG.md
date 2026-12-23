@@ -2,6 +2,9 @@
 
 Majeure = change les offres affichées ou le calcul ; mineure = fiabilité, confort, affichage.
 
+## 1.37.1 — 2026-12-23 — mineure
+- Mode Auto : délai entre la fin d'un scan et le suivant réglable de 2 à 60 s avec `/sde auto N` (10 s par défaut, mémorisé). Avec seulement les bleus cochés, un scan prend souvent moins de 3 s : `/sde auto 3` montre une nouvelle offre jusqu'à 7 s plus tôt.
+
 ## 1.37.0 — 2026-12-20 — mode Auto
 - Case « Auto » à côté de « Revérifier » : SDE relance un scan 10 s après la fin du précédent, tant que la case est cochée et l'HDV ouvert (avec seulement les bleus et épiques cochés, environ un scan toutes les 16 à 18 s).
 - Alerte pour chaque offre encore jamais vue : son discret, icône de WoW qui clignote dans la barre des tâches, ligne dans le chat (objet, prix, gain). Les offres déjà affichées quand on coche la case ne sonnent pas.
